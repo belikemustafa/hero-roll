@@ -328,6 +328,80 @@ body.cam-active .halftone-overlay {
   animation: pulseBadge 1.4s ease-in-out infinite;
 }
 
+/* Universe Pack Switcher Bar */
+.universe-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 0.42rem;
+  margin-block-end: 0.55rem;
+}
+
+.uni-pill {
+  border: 2.5px solid var(--ink);
+  background: rgba(15, 23, 42, 0.85);
+  color: #e2e8f0;
+  border-radius: 5px;
+  min-block-size: 32px;
+  padding: 0.2rem 0.72rem;
+  font-family: var(--font-comic);
+  font-size: 0.94rem;
+  letter-spacing: 0.08em;
+  box-shadow: 2.5px 2.5px 0 var(--ink);
+  transform: skewX(-6deg);
+  transition: transform 0.13s ease, background-color 0.13s ease, color 0.13s ease;
+}
+
+.uni-pill:hover {
+  transform: skewX(-6deg) translateY(-1.5px);
+  background: #334155;
+}
+
+.uni-pill[aria-pressed="true"] {
+  background: var(--yellow);
+  color: var(--ink);
+  box-shadow: 3.5px 3.5px 0 var(--ink);
+}
+
+.uni-pill.uni-marvel[aria-pressed="true"] {
+  background: #dc2626;
+  color: #fff;
+}
+
+.uni-pill.uni-dc[aria-pressed="true"] {
+  background: #2563eb;
+  color: #fff;
+}
+
+.uni-pill.uni-anime[aria-pressed="true"] {
+  background: #9333ea;
+  color: #fff;
+}
+
+.uni-badge {
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline-end: 5px;
+  padding: 0.08rem 0.36rem;
+  font-family: var(--font-comic);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  border: 2px solid var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+  color: #fff;
+  background: #dc2626;
+  z-index: 3;
+}
+
+.uni-badge.dc {
+  background: #2563eb;
+}
+
+.uni-badge.anime {
+  background: #9333ea;
+}
+
 /* =========================================================
    MAIN STAGE MOUNT
 ========================================================= */

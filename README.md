@@ -1,6 +1,13 @@
 # HERO ROLL
 
-Living comic-book random superhero character arcade for **Dracs Apps** featuring **36 real movie character portraits**, custom canvas speedlines, particle bursts, flying card animations, and Web Audio comic SFX.
+Living comic-book random character arcade for **Dracs Apps** featuring **150 iconic main characters** (**50 Marvel**, **50 DC**, **50 Anime**), custom canvas speedlines, particle bursts, flying card animations, and Web Audio comic SFX.
+
+## Roster Packs
+
+- **ALL · 150** — Full multiverse crossover (Marvel + DC + Anime)
+- **MARVEL · 50** — MCU, X-Men & Spider-Verse heroes, anti-heroes & villains
+- **DC · 50** — Justice League, Gotham, Titans & cosmic powerhouses
+- **ANIME · 50** — Dragon Ball, Naruto, One Piece, Bleach, Jujutsu Kaisen, Demon Slayer, Attack on Titan, My Hero Academia, One Punch Man, Hunter × Hunter, Chainsaw Man, Solo Leveling & more
 
 ## Game Modes
 

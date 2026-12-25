@@ -1,5 +1,12 @@
 import "./styles.css";
-import { ROSTER, STATS, shuffle, type Character, type StatKey } from "./roster";
+import {
+  getPool,
+  STATS,
+  shuffle,
+  type Character,
+  type StatKey,
+  type UniverseFilter,
+} from "./roster";
 import { sound } from "./sound";
 import { ComicFXEngine } from "./fx";
 
@@ -47,30 +54,32 @@ const sfxToggleBtn = document.getElementById("sfxToggleBtn") as HTMLButtonElemen
 const sfxIcon = document.getElementById("sfxIcon") as HTMLElement;
 const sfxText = document.getElementById("sfxText") as HTMLElement;
 const modeTabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".mode-tab"));
+const uniPills = Array.from(document.querySelectorAll<HTMLButtonElement>(".uni-pill"));
 
 const fx = new ComicFXEngine(bgCanvas, fxCanvas);
 
 let activeMode: GameMode = "stat";
+let activeUniverse: UniverseFilter = "ALL";
 let statSpinTimer = 0;
 let kpSpinTimer = 0;
 let kpAutoTimer = 0;
 let toastTimer = 0;
 let camStream: MediaStream | null = null;
+const preloadedUrls = new Set<string>();
 
-// Gently preload portraits in small staggered batches so initial load stays crisp
-let preloadIdx = 0;
-function preloadNextBatch(): void {
-  const end = Math.min(preloadIdx + 4, ROSTER.length);
-  for (; preloadIdx < end; preloadIdx++) {
+function preloadChars(chars: Character[], limit = 12): void {
+  chars.slice(0, limit).forEach((c) => {
+    if (preloadedUrls.has(c.portrait)) return;
+    preloadedUrls.add(c.portrait);
     const img = new Image();
     img.decoding = "async";
-    img.src = ROSTER[preloadIdx].portrait;
-  }
-  if (preloadIdx < ROSTER.length) {
-    window.setTimeout(preloadNextBatch, 280);
-  }
+    img.src = c.portrait;
+  });
 }
-window.setTimeout(preloadNextBatch, 400);
+
+function activePool(): Character[] {
+  return getPool(activeUniverse);
+}
 
 function showToast(msg: string): void {
   toastEl.textContent = msg;
@@ -87,17 +96,23 @@ function triggerFlashBanner(text: string): void {
   window.setTimeout(() => flashBanner.classList.remove("show"), 1150);
 }
 
+function uniBadgeHTML(char: Character): string {
+  const cls = char.universe === "DC" ? "dc" : char.universe === "ANIME" ? "anime" : "";
+  return `<span class="uni-badge ${cls}">${char.universe}</span>`;
+}
+
 /* =========================================================
    GAME 1: 7-STAT ROLL STATE & CHOREOGRAPHY
 ========================================================= */
 let statState: StatGameState = createFreshStatState();
 
 function createFreshStatState(): StatGameState {
-  const shuffled = shuffle(ROSTER);
-  // Target can be ANYONE — hero, anti-hero, or villain!
+  const shuffled = shuffle(activePool());
+  // Target can be ANYONE — hero, anti-hero, or villain from Marvel, DC, or Anime!
   const target = shuffled[0];
   const deck = shuffled.slice(1);
   const current = deck.shift()!;
+  preloadChars([target, current, ...deck.slice(0, 12)]);
   return {
     target,
     deck,
@@ -136,8 +151,10 @@ function runStatRoulette(finalChar: Character, durationMs = 520): void {
   fx.boostSpeed(0.06);
   render();
 
+  const pool = activePool();
   const cardImg = document.getElementById("stat-draw-img") as HTMLImageElement | null;
   const cardName = document.getElementById("stat-draw-name") as HTMLElement | null;
+  const cardUni = document.getElementById("stat-draw-uni") as HTMLElement | null;
   const start = performance.now();
   let step = 0;
 
@@ -155,9 +172,13 @@ function runStatRoulette(finalChar: Character, durationMs = 520): void {
       }
       return;
     }
-    const rand = ROSTER[Math.floor(Math.random() * ROSTER.length)];
+    const rand = pool[Math.floor(Math.random() * pool.length)];
     if (cardImg) cardImg.src = rand.portrait;
     if (cardName) cardName.textContent = rand.name;
+    if (cardUni) {
+      cardUni.textContent = rand.universe;
+      cardUni.className = `uni-badge ${rand.universe === "DC" ? "dc" : rand.universe === "ANIME" ? "anime" : ""}`;
+    }
     sound.tick(0.8 + (elapsed / durationMs) * 0.55);
     step++;
     const delay = 44 + Math.pow(elapsed / durationMs, 2) * 95;
@@ -169,8 +190,10 @@ function runStatRoulette(finalChar: Character, durationMs = 520): void {
 function rerollStatCard(): void {
   if (statState.spinning || statState.tallying || statState.complete || statState.rerollsLeft <= 0) return;
   statState.rerollsLeft -= 1;
-  const next = statState.deck.shift() ?? ROSTER[Math.floor(Math.random() * ROSTER.length)];
+  const pool = activePool();
+  const next = statState.deck.shift() ?? pool[Math.floor(Math.random() * pool.length)];
   statState.current = next;
+  preloadChars([next, ...statState.deck.slice(0, 6)]);
   sound.reroll();
 
   const frame = document.getElementById("stat-draw-frame");
@@ -190,7 +213,7 @@ async function placeStatCard(statKey: StatKey): Promise<void> {
   const fromEl = document.getElementById("stat-draw-frame");
   const toEl = document.querySelector<HTMLElement>(`[data-stat-slot="${statKey}"]`);
 
-  statState.spinning = true; // lock input while flying
+  statState.spinning = true;
   await fx.flyCard(fromEl, toEl, char.portrait);
 
   statState.slots[statKey] = { character: char, score };
@@ -225,7 +248,8 @@ async function placeStatCard(statKey: StatKey): Promise<void> {
     render();
     runStatTallyFinale();
   } else {
-    const next = statState.deck.shift() ?? ROSTER[Math.floor(Math.random() * ROSTER.length)];
+    const pool = activePool();
+    const next = statState.deck.shift() ?? pool[Math.floor(Math.random() * pool.length)];
     statState.current = next;
     render();
     window.setTimeout(() => {
@@ -281,12 +305,13 @@ async function runStatTallyFinale(): Promise<void> {
 let kpState: KPGameState = createFreshKPState("roulette");
 
 function createFreshKPState(subMode: KPSubMode): KPGameState {
-  const first = ROSTER[Math.floor(Math.random() * ROSTER.length)];
+  const pool = shuffle(activePool());
+  preloadChars(pool, 16);
   return {
     subMode,
     slots: Array(10).fill(null),
     usedIds: new Set<string>(),
-    current: first,
+    current: pool[0],
     spinning: false,
     autoRunning: false,
     complete: false,
@@ -299,8 +324,11 @@ function getNextOpenKPSlot(): number {
 }
 
 function pickUnusedKPChar(): Character {
-  const pool = ROSTER.filter((c) => !kpState.usedIds.has(c.id));
-  if (!pool.length) return ROSTER[Math.floor(Math.random() * ROSTER.length)];
+  const pool = activePool().filter((c) => !kpState.usedIds.has(c.id));
+  if (!pool.length) {
+    const full = activePool();
+    return full[Math.floor(Math.random() * full.length)];
+  }
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -341,8 +369,13 @@ function startKPRouletteLoop(): void {
     kpState.current = c;
     const img = document.getElementById("kp-card-img") as HTMLImageElement | null;
     const label = document.getElementById("kp-card-name") as HTMLElement | null;
+    const uni = document.getElementById("kp-card-uni") as HTMLElement | null;
     if (img) img.src = c.portrait;
     if (label) label.textContent = c.name;
+    if (uni) {
+      uni.textContent = c.universe;
+      uni.className = `uni-badge ${c.universe === "DC" ? "dc" : c.universe === "ANIME" ? "anime" : ""}`;
+    }
     if (ticks % 2 === 0) sound.tick(0.95 + (ticks % 5) * 0.08);
     ticks++;
   }, 62);
@@ -355,6 +388,7 @@ function rollBlindKPChar(): void {
   render();
   const img = document.getElementById("kp-card-img") as HTMLImageElement | null;
   const label = document.getElementById("kp-card-name") as HTMLElement | null;
+  const uni = document.getElementById("kp-card-uni") as HTMLElement | null;
   const start = performance.now();
   const duration = 420;
 
@@ -370,6 +404,10 @@ function rollBlindKPChar(): void {
     const r = pickUnusedKPChar();
     if (img) img.src = r.portrait;
     if (label) label.textContent = r.name;
+    if (uni) {
+      uni.textContent = r.universe;
+      uni.className = `uni-badge ${r.universe === "DC" ? "dc" : r.universe === "ANIME" ? "anime" : ""}`;
+    }
     sound.tick(0.9 + (elapsed / duration) * 0.4);
     kpAutoTimer = window.setTimeout(step, 52);
   };
@@ -434,7 +472,6 @@ async function lockCurrentKPIntoSlot(slotIdx: number): Promise<void> {
     return;
   }
 
-  // Dramatic mid-game crossover from slot 5 (KILL ME) to slot 6 (PROTECT ME)
   if (kpState.subMode === "roulette" && slotIdx === 4 && nextIdx === 5) {
     sound.switchSides();
     fx.shakeStage(true);
@@ -504,9 +541,10 @@ function starburstSVG(colorA = "#facc15", colorB = "#fb923c"): string {
 function renderStatMode(): void {
   const t = statState.target;
   const filledCount = Object.keys(statState.slots).length;
-  const currentTotal = statState.tallying || statState.complete
-    ? statState.displayedPower
-    : Object.values(statState.slots).reduce((s, e) => s + (e?.score ?? 0), 0);
+  const currentTotal =
+    statState.tallying || statState.complete
+      ? statState.displayedPower
+      : Object.values(statState.slots).reduce((s, e) => s + (e?.score ?? 0), 0);
   const won = currentTotal >= t.threatLevel;
 
   const alignClass = t.alignment === "VILLAIN" ? "villain" : t.alignment === "ANTI-HERO" ? "anti-hero" : "";
@@ -554,6 +592,7 @@ function renderStatMode(): void {
         <div class="outcome-word" style="font-size:clamp(2.2rem,6cqi,3.3rem)">TALLYING POWER...</div>
       </div>`;
   } else {
+    const curUniCls = statState.current.universe === "DC" ? "dc" : statState.current.universe === "ANIME" ? "anime" : "";
     topHTML = `
       <div class="draw-zone">
         <div class="draw-row">
@@ -563,6 +602,7 @@ function renderStatMode(): void {
           </button>
           <div id="stat-draw-frame" class="draw-card-frame ${statState.spinning ? "spinning" : ""}">
             <img id="stat-draw-img" src="${statState.current.portrait}" alt="${statState.current.name}" />
+            <span id="stat-draw-uni" class="uni-badge ${curUniCls}">${statState.current.universe}</span>
             <div id="stat-draw-name" class="card-nameplate">${statState.current.name}</div>
           </div>
         </div>
@@ -587,6 +627,7 @@ function renderStatMode(): void {
             <div class="target-card">
               <img src="${t.portrait}" alt="${t.name}" />
               <span class="alignment-tag ${alignClass}">${t.alignment}</span>
+              ${uniBadgeHTML(t)}
             </div>
             <div class="target-nameplate">${t.name}</div>
           </div>
@@ -689,6 +730,7 @@ function renderKPMode(): void {
         : isKillPhase
           ? `SLOT #${nextIdx + 1} — TRYING TO KILL YOU!`
           : `SLOT #${nextIdx + 1} — PROTECTING YOU!`;
+    const curUniCls = kpState.current.universe === "DC" ? "dc" : kpState.current.universe === "ANIME" ? "anime" : "";
 
     rightStageHTML = `
       <div class="kp-submode-bar" role="group" aria-label="Filter style">
@@ -700,6 +742,7 @@ function renderKPMode(): void {
 
       <div id="kp-roulette-card" class="kp-roulette-card ${kpState.spinning ? "spinning" : ""}" role="button" tabindex="0" aria-label="Stop roulette card">
         <img id="kp-card-img" src="${kpState.current.portrait}" alt="${kpState.current.name}" />
+        <span id="kp-card-uni" class="uni-badge ${curUniCls}">${kpState.current.universe}</span>
         <div id="kp-card-name" class="card-nameplate">${kpState.current.name}</div>
       </div>
 
@@ -763,7 +806,7 @@ function render(): void {
 }
 
 /* =========================================================
-   MODE SWITCHING, CAM FILTER, SFX & KEYBOARD SHORTCUTS
+   MODE & UNIVERSE SWITCHING, CAM FILTER, SFX & SHORTCUTS
 ========================================================= */
 function switchMode(mode: GameMode): void {
   if (activeMode === mode) return;
@@ -786,8 +829,29 @@ function switchMode(mode: GameMode): void {
   }
 }
 
+function switchUniverse(uni: UniverseFilter): void {
+  if (activeUniverse === uni) return;
+  activeUniverse = uni;
+  uniPills.forEach((pill) => {
+    pill.setAttribute("aria-pressed", String(pill.dataset.universe === uni));
+  });
+  sound.reroll();
+  fx.boostSpeed(0.09);
+  const label = uni === "ALL" ? "ALL 150 (MARVEL + DC + ANIME)" : `${uni} (50 CHARACTERS)`;
+  showToast(`Switched roster: ${label}`);
+  if (activeMode === "stat") {
+    startNewStatGame(true);
+  } else {
+    startNewKPGame(kpState.subMode);
+  }
+}
+
 modeTabs.forEach((tab) => {
   tab.addEventListener("click", () => switchMode(tab.dataset.mode as GameMode));
+});
+
+uniPills.forEach((pill) => {
+  pill.addEventListener("click", () => switchUniverse(pill.dataset.universe as UniverseFilter));
 });
 
 async function toggleCamFilter(): Promise<void> {

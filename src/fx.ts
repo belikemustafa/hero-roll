@@ -43,7 +43,6 @@ export class ComicFXEngine {
   private width = window.innerWidth;
   private height = window.innerHeight;
   private dpr = Math.min(window.devicePixelRatio || 1, 2);
-  private camActive = false;
 
   constructor(bgCanvas: HTMLCanvasElement, fxCanvas: HTMLCanvasElement) {
     this.bgCanvas = bgCanvas;
@@ -58,13 +57,6 @@ export class ComicFXEngine {
 
   setAccent(hex: string): void {
     this.accent = hex;
-  }
-
-  setCamActive(active: boolean): void {
-    this.camActive = active;
-    if (active) {
-      this.bgCtx.clearRect(0, 0, this.width, this.height);
-    }
   }
 
   boostSpeed(amount = 0.08): void {
@@ -102,9 +94,7 @@ export class ComicFXEngine {
     const loop = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      if (!this.camActive) {
-        this.drawBackground(dt, now);
-      }
+      this.drawBackground(dt, now);
       this.drawFX(dt);
       this.rafId = requestAnimationFrame(loop);
     };

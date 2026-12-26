@@ -1,25 +1,16 @@
 # HERO ROLL
 
-Living comic-book random character arcade for **Dracs Apps** featuring **150 iconic main characters** (**50 Marvel**, **50 DC**, **50 Anime**), custom canvas speedlines, particle bursts, flying card animations, and Web Audio comic SFX.
+Zero-scroll, single-screen living comic-book randomizer arcade for **Dracs Apps** featuring **150 iconic main characters** (**50 Marvel**, **50 DC**, **50 Anime**), 5 instant game modes, custom canvas speedlines, particle bursts, flying card animations, and Web Audio comic SFX.
+
+## 5 Game Modes
+
+1. **⚡ 7-Stat Roll** — Beat a random target character's calibrated Threat Level (villains & cosmic titans are genuinely tough!) across `STRENGTH`, `SPEED`, `MAGIC`, `COMBAT`, `TECH`, `INTELLIGENCE`, and `POWER` with `1 REROLL`.
+2. **🛡️ Kill Me / Protect Me** — Classic 1–5 (`KILL ME`) vs. 6–10 (`PROTECT ME`) randomizer with both **Roulette (1→10 + Auto Filter)** and **Blind Pick**, culminating in a 5v5 survival verdict.
+3. **🏆 Blind Rank 5** — Place random characters blindly into Rank `#1` (GOAT) through `#5` with `1 SKIP`, then score your accuracy against their true power ranking.
+4. **🔥 Squad 5** — Draft a 5-role dream team (`Leader`, `Muscle`, `Speedster`, `Mystic/Tech`, `Wild Card`) and clash role-by-role against a random 5-character rival squad.
+5. **⚔️ Survival Gauntlet** — Endless 1v1 random-stat battle streak with a `1 SWAP` lifeline and persistent Best Streak tracking.
 
 ## Roster Packs
 
 - **ALL · 150** — Full multiverse crossover (Marvel + DC + Anime)
-- **MARVEL · 50** — MCU, X-Men & Spider-Verse heroes, anti-heroes & villains
-- **DC · 50** — Justice League, Gotham, Titans & cosmic powerhouses
-- **ANIME · 50** — Dragon Ball, Naruto, One Piece, Bleach, Jujutsu Kaisen, Demon Slayer, Attack on Titan, My Hero Academia, One Punch Man, Hunter × Hunter, Chainsaw Man, Solo Leveling & more
-
-## Game Modes
-
-1. **7-Stat Roll** — Rolls a random target character (hero, anti-hero, or villain) with their Threat Level, then spins random characters (with `1 REROLL`) for you to place into `STRENGTH`, `SPEED`, `MAGIC`, `COMBAT`, `TECH`, `INTELLIGENCE`, and `POWER` to beat their score.
-2. **Kill Me / Protect Me (1–10 Filter)** — Classic 1–5 (`KILL ME`) vs. 6–10 (`PROTECT ME`) randomizer with both **Roulette (1→10 + Auto Filter)** and **Blind Pick** styles, culminating in a 5v5 survival verdict.
-3. **Optional Live Cam Filter** — Defaults to the Living Comic Book Splash background; tap **CAM** anytime to overlay the game over your mirrored camera feed.
-
-## Development & Deployment
-
-```bash
-npm install
-npm run dev
-npm run build
-npx wrangler deploy
-```
+- **MARVEL · 50** / **DC · 50** / **ANIME · 50**

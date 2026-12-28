@@ -1,185 +1,220 @@
 import "./styles.css";
-import {
-  getPool,
-  STATS,
-  shuffle,
-  type Character,
-  type StatKey,
-  type UniverseFilter,
-} from "./roster";
-import { sound } from "./sound";
 import { ComicFXEngine } from "./fx";
+import { ModalManager } from "./modals";
+import { ExtraModesController } from "./modes/extraModes";
+import {
+  ALL_UNIVERSES,
+  ROSTER,
+  STATS,
+  UNIVERSE_COUNTS,
+  createRng,
+  drawDeck,
+  getPool,
+  type Character,
+  type RngFn,
+  type StatKey,
+  type Universe,
+} from "./roster";
+import { sound as rawSound } from "./sound";
+import {
+  getDailyIssueNumber,
+  getTodayKey,
+  loadHoloDex,
+  loadRecords,
+  loadSettings,
+  loadUnlockedDex,
+  saveHoloDex,
+  saveRecords,
+  saveSettings,
+  saveUnlockedDex,
+  type PlayerRecords,
+} from "./storage";
+import {
+  GAME_MODES,
+  UNIVERSE_META,
+  type AppSettings,
+  type Difficulty,
+  type GameMode,
+} from "./types";
+import { copyToClipboard, escapeHTML, heroCardHTML, portraitImgHTML } from "./ui";
 
-type GameMode = "stat" | "kp" | "rank" | "squad" | "gauntlet";
 type KPSubMode = "roulette" | "blind";
 
-/* =========================================================
-   STATE INTERFACES FOR ALL 5 GAME MODES
-========================================================= */
-interface StatSlotEntry {
-  character: Character;
-  score: number;
+interface TwoPlayerTracker {
+  seed: string;
+  turn: 1 | 2;
+  handoff: boolean;
+  p1Score: number;
+  p1Label: string;
+  p2Score: number | null;
+  p2Label: string;
 }
 
-interface StatGameState {
-  target: Character;
-  targetThreat: number;
-  deck: Character[];
-  current: Character;
-  rerollsLeft: number;
-  slots: Partial<Record<StatKey, StatSlotEntry>>;
-  spinning: boolean;
-  tallying: boolean;
-  complete: boolean;
-  displayedPower: number;
-  litSlot: StatKey | null;
-  justSlammed: StatKey | null;
-}
+// =========================================================================
+// BOOTSTRAP & GLOBAL STATE
+// =========================================================================
+const rawFx = new ComicFXEngine(
+  document.getElementById("bg-canvas") as HTMLCanvasElement,
+  document.getElementById("fx-canvas") as HTMLCanvasElement
+);
 
-interface KPGameState {
-  subMode: KPSubMode;
-  slots: (Character | null)[];
-  usedIds: Set<string>;
-  current: Character;
-  spinning: boolean;
-  autoRunning: boolean;
-  complete: boolean;
-  justSlammedIdx: number | null;
-}
+const fx = {
+  boostSpeed: (amt: number) => rawFx.boostSpeed(amt),
+  burst: (x: number, y: number, color: string, count = 20) =>
+    rawFx.burstImpact(x, y, color, Math.max(0.6, count / 22)),
+  confetti: () => rawFx.victoryExplosion(),
+  popWord: (x: number, y: number, word: string, color: string, sub?: string) =>
+    rawFx.popWord(x, y, word, color, sub),
+  shake: (heavy = false) => rawFx.shakeStage(heavy),
+};
 
-interface BlindRankState {
-  deck: Character[];
-  current: Character;
-  slots: (Character | null)[]; // 0 = #1 GOAT ... 4 = #5
-  skipsLeft: number;
-  spinning: boolean;
-  complete: boolean;
-  justSlammedIdx: number | null;
-}
+const sound = {
+  syncMute: (enabled: boolean) => {
+    if (rawSound.isMuted() === enabled) rawSound.toggleMute();
+  },
+  click: () => rawSound.tick(1.15),
+  reroll: () => rawSound.reroll(),
+  lock: (crit = false) => rawSound.lockIn(crit ? 0.98 : 0.65),
+  tick: (idx = 0) => rawSound.tick(0.9 + (idx % 8) * 0.06),
+  victory: () => rawSound.victory(),
+  defeat: () => rawSound.defeat(),
+};
 
-interface SquadRoleDef {
-  id: "leader" | "muscle" | "speedster" | "mystic" | "wildcard";
-  label: string;
-  icon: string;
-  scoreOf: (c: Character) => number;
-}
+let settings: AppSettings = loadSettings();
+sound.syncMute(settings.sfxEnabled);
 
-const SQUAD_ROLES: SquadRoleDef[] = [
-  { id: "leader", label: "LEADER", icon: "👑", scoreOf: (c) => c.stats.INTELLIGENCE + c.stats.COMBAT },
-  { id: "muscle", label: "MUSCLE", icon: "💪", scoreOf: (c) => c.stats.STRENGTH + c.stats.POWER },
-  { id: "speedster", label: "SPEEDSTER", icon: "⚡", scoreOf: (c) => c.stats.SPEED * 2 },
-  { id: "mystic", label: "MYSTIC/TECH", icon: "✨", scoreOf: (c) => Math.max(c.stats.MAGIC, c.stats.TECH) * 2 },
-  { id: "wildcard", label: "WILD CARD", icon: "🃏", scoreOf: (c) => Math.round(Math.max(...Object.values(c.stats)) * 2.05) },
-];
-
-interface SquadGameState {
-  deck: Character[];
-  current: Character;
-  rerollsLeft: number;
-  mySquad: (Character | null)[];
-  rivalSquad: Character[];
-  revealedCount: number; // 0..5 during clash reveal
-  spinning: boolean;
-  clashing: boolean;
-  complete: boolean;
-  justSlammedIdx: number | null;
-}
-
-type GauntletArena = { key: StatKey | "OVERALL"; label: string };
-const GAUNTLET_ARENAS: GauntletArena[] = [
-  { key: "STRENGTH", label: "STRENGTH CLASH" },
-  { key: "SPEED", label: "SPEED RACE" },
-  { key: "MAGIC", label: "MAGIC DUEL" },
-  { key: "COMBAT", label: "COMBAT BRAWL" },
-  { key: "TECH", label: "TECH SHOWDOWN" },
-  { key: "INTELLIGENCE", label: "BRAIN BATTLE" },
-  { key: "POWER", label: "RAW POWER" },
-  { key: "OVERALL", label: "ALL-OUT BATTLE" },
-];
-
-interface GauntletState {
-  champion: Character;
-  challenger: Character;
-  arena: GauntletArena;
-  streak: number;
-  bestStreak: number;
-  swapsLeft: number;
-  spinning: boolean;
-  resolved: boolean;
-  playerWon: boolean;
-  champScore: number;
-  foeScore: number;
-}
-
-/* =========================================================
-   DOM & ENGINE SETUP
-========================================================= */
-const bgCanvas = document.getElementById("bg-canvas") as HTMLCanvasElement;
-const fxCanvas = document.getElementById("fx-canvas") as HTMLCanvasElement;
-const stageMount = document.getElementById("stage-mount") as HTMLElement;
-const flashBanner = document.getElementById("flash-banner") as HTMLElement;
-const toastEl = document.getElementById("toast") as HTMLElement;
-const sfxToggleBtn = document.getElementById("sfxToggleBtn") as HTMLButtonElement;
-const sfxIcon = document.getElementById("sfxIcon") as HTMLElement;
-const sfxText = document.getElementById("sfxText") as HTMLElement;
-const modeTabs = Array.from(document.querySelectorAll<HTMLButtonElement>(".mode-tab"));
-const uniPills = Array.from(document.querySelectorAll<HTMLButtonElement>(".uni-pill"));
-
-const fx = new ComicFXEngine(bgCanvas, fxCanvas);
+let unlockedDex: Set<string> = loadUnlockedDex();
+let holoDex: Set<string> = loadHoloDex();
+let records: PlayerRecords = loadRecords();
 
 let activeMode: GameMode = "stat";
-let activeUniverse: UniverseFilter = "ALL";
-let activeTimer = 0;
-let kpSpinTimer = 0;
-let kpAutoTimer = 0;
-let toastTimer = 0;
-const preloadedUrls = new Set<string>();
+let activeSpinTimer: number | null = null;
+let kpAutoInterval: number | null = null;
+let kpClashTimer: number | null = null;
+let toastTimer: number | null = null;
+let flashTimer: number | null = null;
 
-function preloadChars(chars: Character[], limit = 12): void {
-  chars.slice(0, limit).forEach((c) => {
-    if (preloadedUrls.has(c.portrait)) return;
-    preloadedUrls.add(c.portrait);
-    const img = new Image();
-    img.decoding = "async";
-    img.src = c.portrait;
-  });
-}
+// Per-session 2-player state (used by 7-Stat Roll, Blind Rank, Stat Blind Rank, Squad 5)
+let twoP: TwoPlayerTracker | null = null;
+let sessionHoloIds = new Set<string>();
 
-function activePool(): Character[] {
-  return getPool(activeUniverse);
-}
+const stageMount = document.getElementById("stage-mount")!;
+const universeBar = document.getElementById("universeBar")!;
+const modeSwitcher = document.getElementById("modeSwitcher")!;
+const catSummaryText = document.getElementById("catSummaryText")!;
+const liveModeBadge = document.getElementById("liveModeBadge")!;
+const flashBanner = document.getElementById("flash-banner")!;
+const toastEl = document.getElementById("toast")!;
 
-function clearAllTimers(): void {
-  window.clearTimeout(activeTimer);
-  window.clearInterval(kpSpinTimer);
-  window.clearTimeout(kpAutoTimer);
-  activeTimer = 0;
-  kpSpinTimer = 0;
-  kpAutoTimer = 0;
-}
+const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
 
 function showToast(msg: string): void {
   toastEl.textContent = msg;
   toastEl.classList.add("show");
-  window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), 2000);
+  if (toastTimer !== null) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toastEl.classList.remove("show"), 2300);
 }
 
-function triggerFlashBanner(text: string): void {
-  flashBanner.innerHTML = `<div class="flash-banner-inner">${text}</div>`;
+function showFlashBanner(text: string): void {
+  flashBanner.innerHTML = `<div class="flash-banner-inner">${escapeHTML(text)}</div>`;
   flashBanner.classList.remove("show");
   void flashBanner.offsetWidth;
   flashBanner.classList.add("show");
-  window.setTimeout(() => flashBanner.classList.remove("show"), 1100);
+  if (flashTimer !== null) window.clearTimeout(flashTimer);
+  flashTimer = window.setTimeout(() => flashBanner.classList.remove("show"), 1150);
 }
 
-function uniBadgeHTML(char: Character, idAttr = ""): string {
-  const cls = char.universe === "DC" ? "dc" : char.universe === "ANIME" ? "anime" : "";
-  return `<span ${idAttr ? `id="${idAttr}"` : ""} class="uni-badge ${cls}">${char.universe}</span>`;
+function getSelectedPool(): Character[] {
+  return getPool(settings.selectedUniverses);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((r) => window.setTimeout(r, ms));
+function getRoundRng(salt: string): RngFn {
+  if (settings.dailyMode) {
+    const unis = settings.selectedUniverses.join(",");
+    return createRng(`daily:${getTodayKey()}:${salt}:${unis}:${settings.difficulty}:${settings.rankSize}:${settings.statRankStat}`);
+  }
+  if (settings.twoPlayerMode && twoP) {
+    return createRng(`2p:${twoP.seed}:${salt}`);
+  }
+  return Math.random;
+}
+
+function unlockCard(c: Character): boolean {
+  let changed = false;
+  if (!unlockedDex.has(c.id)) {
+    unlockedDex.add(c.id);
+    changed = true;
+  }
+  if (changed) saveUnlockedDex(unlockedDex);
+
+  // 1-in-20 rare Holo Gold Foil pull!
+  let pulledHolo = false;
+  if (settings.holoEnabled && Math.random() < 0.05) {
+    pulledHolo = true;
+    sessionHoloIds.add(c.id);
+    if (!holoDex.has(c.id)) {
+      holoDex.add(c.id);
+      saveHoloDex(holoDex);
+    }
+    fx.popWord(window.innerWidth * 0.5, window.innerHeight * 0.25, "✨ HOLO GOLD!", "#facc15", c.name);
+  }
+  return pulledHolo;
+}
+
+function isHoloCard(id: string): boolean {
+  return settings.holoEnabled && sessionHoloIds.has(id);
+}
+
+async function shareScore(text: string): Promise<void> {
+  const ok = await copyToClipboard(text);
+  showToast(ok ? "📋 Score copied to clipboard!" : text);
+}
+
+function stopAllTimers(): void {
+  if (activeSpinTimer !== null) {
+    window.clearTimeout(activeSpinTimer);
+    activeSpinTimer = null;
+  }
+  if (kpAutoInterval !== null) {
+    window.clearInterval(kpAutoInterval);
+    kpAutoInterval = null;
+  }
+  if (kpClashTimer !== null) {
+    window.clearTimeout(kpClashTimer);
+    kpClashTimer = null;
+  }
+  extraModes.stopTimers();
+}
+
+function flyCardTo(fromEl: HTMLElement | null, toEl: HTMLElement | null, char: Character): void {
+  if (!fromEl || !toEl) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const r1 = fromEl.getBoundingClientRect();
+  const r2 = toEl.getBoundingClientRect();
+  if (r1.width === 0 || r2.width === 0) return;
+
+  const ghost = document.createElement("div");
+  ghost.className = "flying-card-ghost";
+  ghost.style.left = `${r1.left}px`;
+  ghost.style.top = `${r1.top}px`;
+  ghost.style.width = `${r1.width}px`;
+  ghost.style.height = `${r1.height}px`;
+  ghost.innerHTML = portraitImgHTML(char);
+  document.body.appendChild(ghost);
+
+  const dx = r2.left + r2.width / 2 - (r1.left + r1.width / 2);
+  const dy = r2.top + r2.height / 2 - (r1.top + r1.height / 2);
+  const scale = Math.max(0.28, r2.width / r1.width);
+
+  const anim = ghost.animate(
+    [
+      { transform: "translate(0,0) scale(1) rotate(0deg)", opacity: 1 },
+      { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 32}px) scale(${(1 + scale) * 0.52}) rotate(-9deg)`, opacity: 1, offset: 0.5 },
+      { transform: `translate(${dx}px, ${dy}px) scale(${scale}) rotate(4deg)`, opacity: 0.9 },
+    ],
+    { duration: 340, easing: "cubic-bezier(0.22, 1.12, 0.36, 1)", fill: "forwards" }
+  );
+  anim.onfinish = () => ghost.remove();
 }
 
 function runCardSpin(
@@ -188,1074 +223,1118 @@ function runCardSpin(
   uniId: string,
   frameId: string,
   finalChar: Character,
-  modeGuard: GameMode,
-  onDone: () => void,
-  durationMs = 480
+  onDone: () => void
 ): void {
-  window.clearTimeout(activeTimer);
-  fx.boostSpeed(0.06);
-  const pool = activePool();
-  const start = performance.now();
+  if (activeSpinTimer !== null) window.clearTimeout(activeSpinTimer);
+  const pool = getSelectedPool();
+  const totalFlashes = 10;
   let step = 0;
 
   const tick = () => {
-    const elapsed = performance.now() - start;
-    if (elapsed >= durationMs || activeMode !== modeGuard) {
-      sound.tick(1.45);
+    const img = document.getElementById(imgId) as HTMLImageElement | null;
+    const nameEl = document.getElementById(nameId);
+    const uniEl = document.getElementById(uniId);
+    const frame = document.getElementById(frameId);
+    if (!img || !nameEl) {
       onDone();
-      const frame = document.getElementById(frameId);
-      if (frame) {
-        frame.classList.add("landed");
-        window.setTimeout(() => frame.classList.remove("landed"), 360);
-      }
       return;
     }
-    const rand = pool[Math.floor(Math.random() * pool.length)];
-    const img = document.getElementById(imgId) as HTMLImageElement | null;
-    const name = document.getElementById(nameId);
-    const uni = document.getElementById(uniId);
-    if (img) img.src = rand.portrait;
-    if (name) name.textContent = rand.name;
-    if (uni) {
-      uni.textContent = rand.universe;
-      uni.className = `uni-badge ${rand.universe === "DC" ? "dc" : rand.universe === "ANIME" ? "anime" : ""}`;
+
+    if (step < totalFlashes) {
+      const rnd = pool[Math.floor(Math.random() * pool.length)];
+      img.src = rnd.portrait;
+      img.classList.toggle("is-pokemon", rnd.universe === "POKEMON");
+      nameEl.textContent = rnd.name;
+      if (uniEl) {
+        const meta = UNIVERSE_META[rnd.universe];
+        uniEl.textContent = meta.label;
+        uniEl.setAttribute("style", `--uni-bg:${meta.bg};--uni-fg:${meta.color}`);
+      }
+      sound.tick(step);
+      step++;
+      activeSpinTimer = window.setTimeout(tick, 38 + step * 7);
+    } else {
+      img.src = finalChar.portrait;
+      img.classList.toggle("is-pokemon", finalChar.universe === "POKEMON");
+      nameEl.textContent = finalChar.name;
+      if (uniEl) {
+        const meta = UNIVERSE_META[finalChar.universe];
+        uniEl.textContent = meta.label;
+        uniEl.setAttribute("style", `--uni-bg:${meta.bg};--uni-fg:${meta.color}`);
+      }
+      frame?.classList.remove("spinning");
+      frame?.classList.add("snap-in");
+      window.setTimeout(() => frame?.classList.remove("snap-in"), 340);
+      sound.lock(false);
+      activeSpinTimer = null;
+      onDone();
     }
-    sound.tick(0.82 + (elapsed / durationMs) * 0.52);
-    step++;
-    const delay = 42 + Math.pow(elapsed / durationMs, 2) * 90;
-    activeTimer = window.setTimeout(tick, Math.min(delay, 125 + step));
   };
   tick();
 }
 
-/* =========================================================
-   MODE 1: 7-STAT ROLL (REBALANCED SO VILLAINS ARE TOUGH!)
-========================================================= */
-let statState: StatGameState = createFreshStatState();
+// =========================================================================
+// EXTRA MODES CONTROLLER (5 NEW MODES)
+// =========================================================================
+const extraModes = new ExtraModesController({
+  stageMount,
+  getSettings: () => settings,
+  getRng: getRoundRng,
+  unlockCard,
+  isHoloCard,
+  sound,
+  fx,
+  showToast,
+  showFlashBanner,
+  recordHighScore: (key, score) => {
+    if (score > records[key]) {
+      records[key] = score;
+      saveRecords(records);
+    }
+    return records[key];
+  },
+  getRecord: (key) => records[key],
+  shareScore,
+});
 
-function computeTargetThreat(target: Character): number {
-  // In ALL-150 crossover mode, players draft higher peaks across 3 universes, so add +4 challenge scaling
-  const bonus = activeUniverse === "ALL" ? 4 : 0;
-  return Math.min(132, target.threatLevel + bonus);
-}
+// =========================================================================
+// MODALS MANAGER (SETTINGS, ALL CARDS & STATS DEX, MULTI-SELECT CATEGORIES)
+// =========================================================================
+const modals = new ModalManager({
+  getSettings: () => settings,
+  updateSettings: (patch, resetRound = false) => {
+    settings = { ...settings, ...patch };
+    sound.syncMute(settings.sfxEnabled);
+    saveSettings(settings);
+    renderHeaderBars();
+    if (resetRound) {
+      initTwoPForCurrentMode();
+      restartActiveMode(true);
+    } else {
+      render();
+    }
+  },
+  getUnlocked: () => unlockedDex,
+  getHolos: () => holoDex,
+  getRecords: () => records,
+  resetProgress: () => {
+    unlockedDex = new Set();
+    holoDex = new Set();
+    sessionHoloIds = new Set();
+    records = { gauntletBest: 0, hiloBest: 0, fraudBest: 0, rankBestStreak: 0, dailyCompleted: {} };
+    saveUnlockedDex(unlockedDex);
+    saveHoloDex(holoDex);
+    saveRecords(records);
+    showToast("Records & Card Dex cleared");
+  },
+  selectMode: (mode) => switchMode(mode),
+  getActiveMode: () => activeMode,
+});
 
-function createFreshStatState(): StatGameState {
-  const shuffled = shuffle(activePool());
-  const target = shuffled[0];
-  const deck = shuffled.slice(1);
-  const current = deck.shift()!;
-  preloadChars([target, current, ...deck.slice(0, 10)]);
-  return {
-    target,
-    targetThreat: computeTargetThreat(target),
-    deck,
-    current,
-    rerollsLeft: 1,
-    slots: {},
-    spinning: false,
-    tallying: false,
-    complete: false,
-    displayedPower: 0,
-    litSlot: null,
-    justSlammed: null,
+function initTwoPForCurrentMode(): void {
+  if (!settings.twoPlayerMode) {
+    twoP = null;
+    return;
+  }
+  twoP = {
+    seed: `${Date.now()}-${Math.floor(Math.random() * 99999)}`,
+    turn: 1,
+    handoff: false,
+    p1Score: 0,
+    p1Label: "",
+    p2Score: null,
+    p2Label: "",
   };
 }
 
-function startNewStatGame(withSpin = true): void {
-  clearAllTimers();
+// =========================================================================
+// HEADER & MODE BAR RENDERING (MULTI-SELECT CATEGORIES + 11 MODES)
+// =========================================================================
+function renderHeaderBars(): void {
+  const sel = new Set(settings.selectedUniverses);
+  const totalCount = settings.selectedUniverses.reduce((s, u) => s + UNIVERSE_COUNTS[u], 0);
+  const allOn = sel.size === ALL_UNIVERSES.length;
+
+  catSummaryText.textContent = allOn
+    ? `ALL · ${ROSTER.length.toLocaleString()}`
+    : sel.size === 1
+    ? `${UNIVERSE_META[settings.selectedUniverses[0]].label} · ${totalCount.toLocaleString()}`
+    : `${sel.size} CATS · ${totalCount.toLocaleString()}`;
+
+  if (settings.dailyMode) {
+    liveModeBadge.textContent = `🔥 DAILY #${getDailyIssueNumber()}`;
+    liveModeBadge.className = "live-mode-badge daily";
+  } else if (settings.twoPlayerMode) {
+    liveModeBadge.textContent = twoP ? `👥 2P · P${twoP.turn}` : "👥 2P";
+    liveModeBadge.className = "live-mode-badge twop";
+  } else {
+    liveModeBadge.className = "live-mode-badge is-hidden";
+  }
+
+  universeBar.innerHTML = `
+    <button type="button" class="uni-pill ${allOn ? "active" : ""}" data-uni-all="1" aria-pressed="${allOn}">
+      ALL · ${ROSTER.length.toLocaleString()}
+    </button>
+    ${ALL_UNIVERSES.map((u) => {
+      const m = UNIVERSE_META[u];
+      const on = sel.has(u);
+      return `<button type="button" class="uni-pill uni-cat-pill ${on ? "active" : ""}" data-uni="${u}" aria-pressed="${on}" style="--u-bg:${m.bg};--u-fg:${m.color}">${m.label}</button>`;
+    }).join("")}
+  `;
+
+  universeBar.querySelector("[data-uni-all]")?.addEventListener("click", () => {
+    settings.selectedUniverses = [...ALL_UNIVERSES];
+    saveSettings(settings);
+    sound.reroll();
+    showToast(`All 6 categories active (${ROSTER.length.toLocaleString()} cards!)`);
+    renderHeaderBars();
+    initTwoPForCurrentMode();
+    restartActiveMode(true);
+  });
+
+  universeBar.querySelectorAll<HTMLButtonElement>("[data-uni]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const u = btn.dataset.uni as Universe;
+      const cur = new Set(settings.selectedUniverses);
+      if (cur.size === ALL_UNIVERSES.length) {
+        // First tap from ALL isolates that category for quick filtering; tapping more adds them!
+        settings.selectedUniverses = [u];
+      } else if (cur.has(u)) {
+        if (cur.size === 1) {
+          settings.selectedUniverses = [...ALL_UNIVERSES];
+        } else {
+          cur.delete(u);
+          settings.selectedUniverses = ALL_UNIVERSES.filter((x) => cur.has(x));
+        }
+      } else {
+        cur.add(u);
+        settings.selectedUniverses = ALL_UNIVERSES.filter((x) => cur.has(x));
+      }
+      saveSettings(settings);
+      sound.reroll();
+      const cnt = settings.selectedUniverses.reduce((s, x) => s + UNIVERSE_COUNTS[x], 0);
+      showToast(`Pool: ${settings.selectedUniverses.join(" + ")} (${cnt.toLocaleString()} cards)`);
+      renderHeaderBars();
+      initTwoPForCurrentMode();
+      restartActiveMode(true);
+    });
+  });
+
+  modeSwitcher.innerHTML = GAME_MODES.map(
+    (m) => `
+      <button type="button" role="tab" class="mode-tab" aria-selected="${m.id === activeMode}" data-mode="${m.id}">
+        <span>${m.icon} ${m.label}</span>
+        ${m.badge ? `<span class="tab-new-dot">${m.badge}</span>` : ""}
+      </button>`
+  ).join("");
+
+  modeSwitcher.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((tab) => {
+    tab.addEventListener("click", () => switchMode(tab.dataset.mode as GameMode));
+  });
+
+  // Scroll active tab into view smoothly on mobile
+  const activeTab = modeSwitcher.querySelector<HTMLElement>('[aria-selected="true"]');
+  activeTab?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+}
+
+// =========================================================================
+// MODE 1: 7-STAT ROLL (WITH DIFFICULTY TOGGLE + SYNERGY + 2P + DAILY)
+// =========================================================================
+interface StatGameState {
+  target: Character;
+  targetThreat: number;
+  deck: Character[];
+  current: Character;
+  assigned: Partial<Record<StatKey, Character>>;
+  rerollsLeft: number;
+  spinning: boolean;
+  tallying: boolean;
+  complete: boolean;
+  synergyBonus: number;
+  synergyLabel: string;
+  displayedScore: number;
+  tallyActiveStat: StatKey | null;
+  justSlammedStat: StatKey | null;
+}
+
+function computeThreat(target: Character, diff: Difficulty): number {
+  const multiBoost = settings.selectedUniverses.length >= 2 ? 4 : 0;
+  const diffBoost = diff === "NIGHTMARE" ? 12 : diff === "HARD" ? 6 : 0;
+  return target.threatLevel + multiBoost + diffBoost;
+}
+
+function createFreshStatState(): StatGameState {
+  const rng = getRoundRng("stat");
+  const deck = drawDeck(settings.selectedUniverses, 40, settings.balancedMix, rng);
+  // Pick target based on Difficulty
+  let targetPool = deck;
+  if (settings.difficulty === "NIGHTMARE") {
+    const titans = deck.filter((c) => c.overall >= 90);
+    if (titans.length) targetPool = titans;
+  } else if (settings.difficulty === "HARD") {
+    const elites = deck.filter((c) => c.overall >= 82);
+    if (elites.length) targetPool = elites;
+  }
+  const target = targetPool[Math.floor(rng() * targetPool.length)] ?? deck[0];
+  const rest = deck.filter((c) => c.id !== target.id);
+  const current = rest.pop()!;
+  unlockCard(target);
+  unlockCard(current);
+
+  return {
+    target,
+    targetThreat: computeThreat(target, settings.difficulty),
+    deck: rest,
+    current,
+    assigned: {},
+    rerollsLeft: 1,
+    spinning: false,
+    tallying: false,
+    complete: false,
+    synergyBonus: 0,
+    synergyLabel: "",
+    displayedScore: 0,
+    tallyActiveStat: null,
+    justSlammedStat: null,
+  };
+}
+
+let statState: StatGameState = createFreshStatState();
+
+function startNewStatGame(animate = true): void {
+  stopAllTimers();
   statState = createFreshStatState();
-  fx.setAccent(statState.target.accent);
-  render();
-  if (withSpin) {
+  if (animate) {
     statState.spinning = true;
     render();
-    runCardSpin("stat-draw-img", "stat-draw-name", "stat-draw-uni", "stat-draw-frame", statState.current, "stat", () => {
+    runCardSpin("stat-draw-img", "stat-draw-name", "stat-draw-uni", "stat-draw-frame", statState.current, () => {
       statState.spinning = false;
       render();
     });
+  } else {
+    render();
   }
+}
+
+function drawNextStatCard(): Character {
+  if (statState.deck.length === 0) {
+    const used = new Set<string>([statState.target.id, ...Object.values(statState.assigned).map((c) => c!.id)]);
+    statState.deck = drawDeck(settings.selectedUniverses, 20, settings.balancedMix, Math.random, used);
+  }
+  const next = statState.deck.pop()!;
+  unlockCard(next);
+  return next;
 }
 
 function rerollStatCard(): void {
   if (statState.spinning || statState.tallying || statState.complete || statState.rerollsLeft <= 0) return;
-  statState.rerollsLeft -= 1;
-  const pool = activePool();
-  const next = statState.deck.shift() ?? pool[Math.floor(Math.random() * pool.length)];
-  statState.current = next;
-  preloadChars([next, ...statState.deck.slice(0, 5)]);
-  sound.reroll();
-
-  const frame = document.getElementById("stat-draw-frame");
-  if (frame) {
-    const r = frame.getBoundingClientRect();
-    fx.burstImpact(r.left + r.width / 2, r.top + r.height / 2, "#facc15", 0.9);
-    fx.popWord(r.left + r.width / 2, r.top + 8, "REROLL!", "#facc15");
-  }
+  statState.rerollsLeft--;
   statState.spinning = true;
+  sound.reroll();
+  fx.boostSpeed(0.12);
+  const next = drawNextStatCard();
+  statState.current = next;
   render();
-  runCardSpin("stat-draw-img", "stat-draw-name", "stat-draw-uni", "stat-draw-frame", next, "stat", () => {
+  runCardSpin("stat-draw-img", "stat-draw-name", "stat-draw-uni", "stat-draw-frame", next, () => {
     statState.spinning = false;
     render();
-  }, 540);
+  });
 }
 
-async function placeStatCard(statKey: StatKey): Promise<void> {
-  if (statState.spinning || statState.tallying || statState.complete || statState.slots[statKey]) return;
-
+function lockStatSlot(stat: StatKey): void {
+  if (statState.spinning || statState.tallying || statState.complete || statState.assigned[stat]) return;
   const char = statState.current;
-  const score = char.stats[statKey];
+  const val = char.stats[stat];
   const fromEl = document.getElementById("stat-draw-frame");
-  const toEl = document.querySelector<HTMLElement>(`[data-stat-slot="${statKey}"]`);
+  const toEl = document.querySelector<HTMLElement>(`[data-stat-slot="${stat}"]`);
+  flyCardTo(fromEl, toEl, char);
 
-  statState.spinning = true;
-  await fx.flyCard(fromEl, toEl, char.portrait);
-
-  statState.slots[statKey] = { character: char, score };
-  statState.justSlammed = statKey;
-  statState.spinning = false;
-
-  sound.lockIn(score / 20);
-  fx.shakeStage(score >= 17);
+  statState.assigned[stat] = char;
+  statState.justSlammedStat = stat;
+  const isCrit = val >= 19;
+  sound.lock(isCrit);
+  fx.boostSpeed(isCrit ? 0.16 : 0.08);
+  fx.shake(isCrit);
 
   if (toEl) {
     const r = toEl.getBoundingClientRect();
-    const cx = r.left + r.width / 2;
-    const cy = r.top + r.height / 2;
-    const word =
-      score >= 19 ? "CRITICAL!!" :
-      score >= 16 ? "KRAKOOM!" :
-      score >= 13 ? "POW!" :
-      score >= 10 ? "BAM!" :
-      score >= 7 ? "ZAP!" : "OOF!";
-    const color = score >= 16 ? "#facc15" : score >= 11 ? "#38bdf8" : "#f87171";
-    fx.burstImpact(cx, cy, color, score >= 16 ? 1.3 : 0.9);
-    fx.popWord(cx, cy - 10, word, color, `+${score} ${statKey}`);
+    fx.burst(r.left + r.width / 2, r.top + r.height / 2, isCrit ? "#facc15" : char.accent, isCrit ? 32 : 16);
+    if (isCrit) fx.popWord(r.left + r.width / 2, r.top, "BOOM!", "#facc15", `+${val} ${stat.slice(0, 3)}`);
   }
 
-  if (Object.keys(statState.slots).length >= STATS.length) {
+  const filled = Object.keys(statState.assigned).length;
+  if (filled === STATS.length) {
+    statState.tallying = true;
     render();
-    runStatTallyFinale();
+    void runStatTally();
   } else {
-    const pool = activePool();
-    const next = statState.deck.shift() ?? pool[Math.floor(Math.random() * pool.length)];
-    statState.current = next;
+    statState.current = drawNextStatCard();
+    statState.spinning = true;
     render();
     window.setTimeout(() => {
-      statState.justSlammed = null;
-      statState.spinning = true;
-      render();
-      runCardSpin("stat-draw-img", "stat-draw-name", "stat-draw-uni", "stat-draw-frame", next, "stat", () => {
+      if (activeMode !== "stat") return;
+      runCardSpin("stat-draw-img", "stat-draw-name", "stat-draw-uni", "stat-draw-frame", statState.current, () => {
         statState.spinning = false;
+        statState.justSlammedStat = null;
         render();
-      }, 420);
+      });
     }, 100);
   }
 }
 
-async function runStatTallyFinale(): Promise<void> {
-  statState.tallying = true;
-  statState.displayedPower = 0;
-  render();
-
-  let runningTotal = 0;
-  for (let i = 0; i < STATS.length; i++) {
-    const stat = STATS[i];
-    const entry = statState.slots[stat.key];
-    if (!entry) continue;
-    statState.litSlot = stat.key;
-    runningTotal += entry.score;
-    statState.displayedPower = runningTotal;
-    sound.tallyStep(i);
+async function runStatTally(): Promise<void> {
+  statState.displayedScore = 0;
+  for (const s of STATS) {
+    if (activeMode !== "stat") return;
+    const c = statState.assigned[s.key];
+    if (!c) continue;
+    statState.tallyActiveStat = s.key;
+    statState.displayedScore += c.stats[s.key];
+    sound.tick(3);
     render();
-
-    const slotEl = document.querySelector<HTMLElement>(`[data-stat-slot="${stat.key}"]`);
-    if (slotEl) {
-      const r = slotEl.getBoundingClientRect();
-      fx.burstImpact(r.left + r.width / 2, r.top + r.height / 2, stat.color, 0.55);
-    }
-    await sleep(150);
+    await sleep(170);
   }
 
-  statState.litSlot = null;
+  // Universe Synergy Bonus (+6 if 3+ picks share a universe!)
+  const uniCounts: Partial<Record<Universe, number>> = {};
+  Object.values(statState.assigned).forEach((c) => {
+    if (c) uniCounts[c.universe] = (uniCounts[c.universe] ?? 0) + 1;
+  });
+  let synUni: Universe | null = null;
+  for (const [u, cnt] of Object.entries(uniCounts)) {
+    if ((cnt ?? 0) >= 3) {
+      synUni = u as Universe;
+      break;
+    }
+  }
+  if (synUni) {
+    statState.synergyBonus = 6;
+    statState.synergyLabel = `${UNIVERSE_META[synUni].label} x${uniCounts[synUni]} SYNERGY (+6)`;
+    statState.displayedScore += 6;
+    fx.popWord(window.innerWidth * 0.5, window.innerHeight * 0.4, "⚡ SYNERGY +6!", "#38bdf8", statState.synergyLabel);
+    await sleep(260);
+  }
+
+  statState.tallyActiveStat = null;
   statState.tallying = false;
   statState.complete = true;
-  render();
-
-  const won = runningTotal >= statState.targetThreat;
-  fx.shakeStage(true);
+  const won = statState.displayedScore >= statState.targetThreat;
   if (won) {
     sound.victory();
-    fx.victoryExplosion();
+    fx.confetti();
+    showFlashBanner(`${statState.target.name} DEFEATED!`);
   } else {
     sound.defeat();
-    fx.defeatShatter();
+    fx.shake(true);
+    showFlashBanner(`${statState.target.name} WINS!`);
   }
+  handleTwoPlayerCompletion(statState.displayedScore, `${statState.displayedScore} vs ${statState.targetThreat}`);
+  render();
 }
 
-/* =========================================================
-   MODE 2: KILL ME / PROTECT ME
-========================================================= */
-let kpState: KPGameState = createFreshKPState("roulette");
+function renderStatMode(): void {
+  if (renderTwoPHandoffIfNeeded(() => startNewStatGame(true))) return;
+
+  const won = statState.displayedScore >= statState.targetThreat;
+  const renderSlotRow = (row: 1 | 2) =>
+    STATS.filter((s) => s.row === row)
+      .map((s) => {
+        const c = statState.assigned[s.key];
+        const slam = statState.justSlammedStat === s.key ? "slam" : "";
+        const lit = statState.tallyActiveStat === s.key ? "tally-lit" : "";
+        return `
+          <div class="stat-col">
+            <div class="stat-col-label" style="--stat-c:${s.color}">${s.short}</div>
+            <button
+              type="button"
+              class="stat-slot ${c ? "filled" : "open"} ${slam} ${lit}"
+              data-stat-slot="${s.key}"
+              ${c || statState.spinning || statState.tallying || statState.complete ? "disabled" : ""}
+            >
+              ${
+                c
+                  ? `<div class="slot-art${c.universe === "POKEMON" ? " poke-bg" : ""}">
+                      ${portraitImgHTML(c)}
+                      <span class="slot-score ${c.stats[s.key] >= 19 ? "crit" : ""}">${c.stats[s.key]}</span>
+                    </div>
+                    <div class="slot-footer-name">${escapeHTML(c.name)}</div>`
+                  : `<span class="slot-plus">+</span><span class="slot-empty-lbl">${s.label}</span>`
+              }
+            </button>
+          </div>`;
+      })
+      .join("");
+
+  const centerAction = statState.complete
+    ? `<div class="outcome-banner">
+        <div class="outcome-word ${won ? "" : "defeat"}">${won ? "🏆 VICTORY!" : "💀 DEFEATED!"}</div>
+        <div class="outcome-sub">${statState.displayedScore} vs ${statState.targetThreat}${statState.synergyLabel ? ` · ${statState.synergyLabel}` : ""}</div>
+        ${renderTwoPResultPill()}
+        <div class="extra-btn-row">
+          <button type="button" id="statShareBtn" class="comic-cta secondary">📋 COPY</button>
+          <button type="button" id="statPlayAgain" class="comic-cta">↻ PLAY AGAIN</button>
+        </div>
+      </div>`
+    : `<div class="draw-dock-row">
+        ${heroCardHTML(statState.current, {
+          size: "lg",
+          isHolo: isHoloCard(statState.current.id),
+          spinning: statState.spinning,
+          frameId: "stat-draw-frame",
+          imgId: "stat-draw-img",
+          nameId: "stat-draw-name",
+          uniId: "stat-draw-uni",
+        })}
+        <div class="draw-dock-controls">
+          <div class="diff-mini-bar" role="group" aria-label="Difficulty">
+            ${(["NORMAL", "HARD", "NIGHTMARE"] as Difficulty[])
+              .map(
+                (d) => `<button type="button" class="diff-mini-btn diff-${d.toLowerCase()}" data-stat-diff="${d}" aria-pressed="${settings.difficulty === d}">${d === "NIGHTMARE" ? "🔥 NIGHTMARE" : d}</button>`
+              )
+              .join("")}
+          </div>
+          <div class="action-ribbon compact-ribbon">TAP A STAT SLOT BELOW!</div>
+          <div class="dock-btn-pair">
+            <button type="button" id="statRerollBtn" class="comic-btn-sm primary" ${statState.rerollsLeft <= 0 || statState.spinning || statState.tallying ? "disabled" : ""}>
+              🎲 REROLL (${statState.rerollsLeft})
+            </button>
+            <button type="button" id="statSwapBossBtn" class="comic-btn-sm">
+              🎯 NEW BOSS
+            </button>
+          </div>
+        </div>
+      </div>`;
+
+  stageMount.innerHTML = `
+    <section class="stat-game-v4" aria-label="7-Stat Roll">
+      <div class="stat-top-bar">
+        <div class="boss-compact">
+          ${heroCardHTML(statState.target, {
+            size: "md",
+            topRightPill: `⚡ ${statState.targetThreat}`,
+            subline: `BOSS · ${settings.difficulty}`,
+          })}
+        </div>
+        <div class="stat-center-dock">${centerAction}</div>
+        <div class="score-compact">
+          <div class="score-tile">
+            <span class="score-big">${statState.targetThreat}</span>
+            <span class="score-ribbon threat">THREAT</span>
+          </div>
+          <div class="score-tile">
+            <span class="score-big">${statState.displayedScore}</span>
+            <span class="score-ribbon yours">YOURS</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="stat-board-v4">
+        <div class="stat-row row-4">${renderSlotRow(1)}</div>
+        <div class="stat-row row-3">${renderSlotRow(2)}</div>
+      </div>
+    </section>
+  `;
+
+  stageMount.querySelectorAll<HTMLButtonElement>("[data-stat-slot]").forEach((btn) =>
+    btn.addEventListener("click", () => lockStatSlot(btn.dataset.statSlot as StatKey))
+  );
+  stageMount.querySelectorAll<HTMLButtonElement>("[data-stat-diff]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const d = btn.dataset.statDiff as Difficulty;
+      if (d === settings.difficulty) return;
+      settings.difficulty = d;
+      saveSettings(settings);
+      sound.click();
+      showToast(`Difficulty: ${d}`);
+      startNewStatGame(true);
+    })
+  );
+  document.getElementById("statRerollBtn")?.addEventListener("click", rerollStatCard);
+  document.getElementById("statSwapBossBtn")?.addEventListener("click", () => {
+    sound.reroll();
+    startNewStatGame(true);
+  });
+  document.getElementById("statPlayAgain")?.addEventListener("click", () => {
+    initTwoPForCurrentMode();
+    sound.reroll();
+    startNewStatGame(true);
+  });
+  document.getElementById("statShareBtn")?.addEventListener("click", () => {
+    const prefix = settings.dailyMode ? `Daily #${getDailyIssueNumber()} ` : "";
+    void shareScore(
+      `HERO ROLL ${prefix}⚡ 7-Stat Roll (${settings.difficulty}): ${won ? "VICTORY 🏆" : "DEFEAT 💀"} ${statState.displayedScore} vs ${statState.target.name} (${statState.targetThreat})`
+    );
+  });
+}
+
+// =========================================================================
+// MODE 2: KILL / PROTECT (WITH ANIMATED BATTLE PLAY-BY-PLAY CLASH!)
+// =========================================================================
+interface KPPairResult {
+  round: number;
+  killer: Character;
+  protector: Character;
+  stat: StatKey;
+  killScore: number;
+  protScore: number;
+  protectedWon: boolean;
+}
+
+interface KPGameState {
+  subMode: KPSubMode;
+  slots: (Character | null)[]; // 0..4 KILL, 5..9 PROTECT
+  deck: Character[];
+  current: Character;
+  nextIdx: number;
+  spinning: boolean;
+  autoRunning: boolean;
+  clashing: boolean;
+  clashPairs: KPPairResult[];
+  complete: boolean;
+  justSlammedIdx: number;
+}
 
 function createFreshKPState(subMode: KPSubMode): KPGameState {
-  const pool = shuffle(activePool());
-  preloadChars(pool, 14);
+  const rng = getRoundRng("kp");
+  const deck = drawDeck(settings.selectedUniverses, 32, settings.balancedMix, rng);
+  const current = deck.pop()!;
+  unlockCard(current);
   return {
     subMode,
     slots: Array(10).fill(null),
-    usedIds: new Set<string>(),
-    current: pool[0],
+    deck,
+    current,
+    nextIdx: 0,
     spinning: false,
     autoRunning: false,
+    clashing: false,
+    clashPairs: [],
     complete: false,
-    justSlammedIdx: null,
+    justSlammedIdx: -1,
   };
 }
 
-function getNextOpenKPSlot(): number {
-  return kpState.slots.findIndex((s) => s === null);
-}
+let kpState: KPGameState = createFreshKPState("roulette");
 
-function pickUnusedKPChar(): Character {
-  const pool = activePool().filter((c) => !kpState.usedIds.has(c.id));
-  if (!pool.length) {
-    const full = activePool();
-    return full[Math.floor(Math.random() * full.length)];
-  }
-  return pool[Math.floor(Math.random() * pool.length)];
-}
-
-function startNewKPGame(subMode: KPSubMode = kpState.subMode): void {
-  clearAllTimers();
+function startNewKPGame(subMode: KPSubMode): void {
+  stopAllTimers();
   kpState = createFreshKPState(subMode);
   render();
-  if (activeMode === "kp") {
-    if (subMode === "roulette") startKPRouletteLoop();
-    else rollBlindKPChar();
-  }
+  if (subMode === "roulette") startKPRouletteLoop();
 }
 
 function startKPRouletteLoop(): void {
-  clearAllTimers();
-  if (kpState.complete || activeMode !== "kp") return;
-  kpState.spinning = true;
-  fx.boostSpeed(0.04);
-  render();
-
-  let ticks = 0;
-  kpSpinTimer = window.setInterval(() => {
-    if (activeMode !== "kp" || !kpState.spinning) {
-      clearAllTimers();
+  if (kpAutoInterval !== null) window.clearInterval(kpAutoInterval);
+  const pool = getSelectedPool();
+  kpAutoInterval = window.setInterval(() => {
+    if (activeMode !== "kp" || kpState.subMode !== "roulette" || kpState.complete || kpState.clashing || kpState.spinning) {
       return;
     }
-    const c = pickUnusedKPChar();
-    kpState.current = c;
-    const img = document.getElementById("kp-card-img") as HTMLImageElement | null;
-    const label = document.getElementById("kp-card-name");
-    const uni = document.getElementById("kp-card-uni");
-    if (img) img.src = c.portrait;
-    if (label) label.textContent = c.name;
-    if (uni) {
-      uni.textContent = c.universe;
-      uni.className = `uni-badge ${c.universe === "DC" ? "dc" : c.universe === "ANIME" ? "anime" : ""}`;
+    const rnd = pool[Math.floor(Math.random() * pool.length)];
+    kpState.current = rnd;
+    const img = document.getElementById("kp-roulette-img") as HTMLImageElement | null;
+    const nameEl = document.getElementById("kp-roulette-name");
+    const uniEl = document.getElementById("kp-roulette-uni");
+    if (img) {
+      img.src = rnd.portrait;
+      img.classList.toggle("is-pokemon", rnd.universe === "POKEMON");
     }
-    if (ticks % 2 === 0) sound.tick(0.95 + (ticks % 5) * 0.08);
-    ticks++;
-  }, 62);
+    if (nameEl) nameEl.textContent = rnd.name;
+    if (uniEl) {
+      const m = UNIVERSE_META[rnd.universe];
+      uniEl.textContent = m.label;
+      uniEl.setAttribute("style", `--uni-bg:${m.bg};--uni-fg:${m.color}`);
+    }
+  }, 95);
 }
 
-function rollBlindKPChar(): void {
-  clearAllTimers();
-  const target = pickUnusedKPChar();
-  kpState.current = target;
-  kpState.spinning = true;
-  render();
-  runCardSpin("kp-card-img", "kp-card-name", "kp-card-uni", "kp-roulette-card", target, "kp", () => {
-    kpState.spinning = false;
-    render();
-  }, 380);
-}
-
-async function lockCurrentKPIntoSlot(slotIdx: number): Promise<void> {
-  if (kpState.complete || kpState.slots[slotIdx] !== null) return;
-  clearAllTimers();
-  kpState.spinning = false;
-
-  const chosen = kpState.usedIds.has(kpState.current.id) ? pickUnusedKPChar() : kpState.current;
-  kpState.current = chosen;
-  kpState.usedIds.add(chosen.id);
-
-  const fromEl = document.getElementById("kp-roulette-card");
-  const toEl = document.querySelector<HTMLElement>(`[data-kp-slot="${slotIdx}"]`);
-  await fx.flyCard(fromEl, toEl, chosen.portrait);
-
-  kpState.slots[slotIdx] = chosen;
-  kpState.justSlammedIdx = slotIdx;
-
-  const isKill = slotIdx < 5;
-  sound.lockIn(chosen.overall / 100);
-  fx.shakeStage(chosen.overall >= 90);
-
-  if (toEl) {
-    const r = toEl.getBoundingClientRect();
-    const word = isKill ? (chosen.overall >= 90 ? "UH OH!!" : "HUNTER!") : (chosen.overall >= 90 ? "CLUTCH!!" : "GUARD!");
-    const color = isKill ? "#ef4444" : chosen.overall >= 90 ? "#facc15" : "#38bdf8";
-    fx.burstImpact(r.left + r.width / 2, r.top + r.height / 2, color, chosen.overall >= 90 ? 1.2 : 0.8);
-    fx.popWord(r.left + r.width / 2 + 24, r.top + r.height / 2, word, color, chosen.name);
+function pickUniqueKPChar(): Character {
+  const used = new Set(kpState.slots.filter(Boolean).map((c) => c!.id));
+  while (kpState.deck.length > 0) {
+    const c = kpState.deck.pop()!;
+    if (!used.has(c.id)) {
+      unlockCard(c);
+      return c;
+    }
   }
+  const fresh = drawDeck(settings.selectedUniverses, 10, settings.balancedMix, Math.random, used);
+  const picked = fresh[0] ?? ROSTER[0];
+  unlockCard(picked);
+  return picked;
+}
+
+function beginKPPlayByPlayClash(): void {
+  if (kpAutoInterval !== null) {
+    window.clearInterval(kpAutoInterval);
+    kpAutoInterval = null;
+  }
+  kpState.clashing = true;
+  kpState.clashPairs = [];
   render();
 
-  const nextIdx = getNextOpenKPSlot();
-  if (nextIdx === -1) {
-    kpState.complete = true;
-    kpState.autoRunning = false;
-    await sleep(300);
+  const statPool: StatKey[] = ["COMBAT", "POWER", "STRENGTH", "SPEED", "MAGIC"];
+  const stepPair = (i: number) => {
+    if (activeMode !== "kp") return;
+    const killer = kpState.slots[i]!;
+    const protector = kpState.slots[i + 5]!;
+    const stat = statPool[i % statPool.length];
+    const killScore = Math.round(killer.overall * 0.65 + killer.stats[stat] * 1.9);
+    const protScore = Math.round(protector.overall * 0.65 + protector.stats[stat] * 1.9);
+    const protectedWon = protScore >= killScore;
+
+    kpState.clashPairs.push({ round: i + 1, killer, protector, stat, killScore, protScore, protectedWon });
+    sound.lock(protectedWon);
+    fx.shake(!protectedWon);
+    fx.popWord(
+      window.innerWidth * 0.5,
+      window.innerHeight * 0.36,
+      protectedWon ? `🛡️ PAIR ${i + 1}: SAVED!` : `💀 PAIR ${i + 1}: KO!`,
+      protectedWon ? "#38bdf8" : "#ef4444",
+      `${protector.name} vs ${killer.name}`
+    );
     render();
-    const { killPower, protectPower } = computeKPScores();
-    fx.shakeStage(true);
-    if (protectPower >= killPower) {
-      sound.victory();
-      fx.victoryExplosion();
+
+    if (i < 4) {
+      kpClashTimer = window.setTimeout(() => stepPair(i + 1), 780);
     } else {
-      sound.defeat();
-      fx.defeatShatter();
+      kpState.clashing = false;
+      kpState.complete = true;
+      const protWins = kpState.clashPairs.filter((p) => p.protectedWon).length;
+      if (protWins >= 3) {
+        sound.victory();
+        fx.confetti();
+        showFlashBanner(`🛡️ SURVIVED ${protWins}-to-${5 - protWins}!`);
+      } else {
+        sound.defeat();
+        fx.shake(true);
+        showFlashBanner(`💀 WIPED ${5 - protWins}-to-${protWins}!`);
+      }
+      render();
     }
-    return;
-  }
+  };
 
-  if (kpState.subMode === "roulette" && slotIdx === 4 && nextIdx === 5) {
-    sound.switchSides();
-    fx.shakeStage(true);
-    triggerFlashBanner("⚡ NOW ROLLING: PROTECT ME! ⚡");
-    await sleep(800);
-  } else {
-    await sleep(200);
-  }
+  kpClashTimer = window.setTimeout(() => stepPair(0), 420);
+}
 
-  if (activeMode !== "kp" || kpState.complete) return;
-  kpState.justSlammedIdx = null;
-  if (kpState.subMode === "roulette") {
-    startKPRouletteLoop();
-    if (kpState.autoRunning) {
-      kpAutoTimer = window.setTimeout(() => {
-        if (kpState.autoRunning && activeMode === "kp" && !kpState.complete) {
-          const idx = getNextOpenKPSlot();
-          if (idx !== -1) lockCurrentKPIntoSlot(idx);
-        }
-      }, 560);
-    }
+function lockNextKPRoulette(): void {
+  if (kpState.complete || kpState.clashing || kpState.nextIdx >= 10) return;
+  const idx = kpState.nextIdx;
+  const chosen = pickUniqueKPChar();
+  kpState.current = chosen;
+  kpState.slots[idx] = chosen;
+  kpState.justSlammedIdx = idx;
+  kpState.nextIdx++;
+  sound.lock(idx === 4 || idx === 9);
+  fx.boostSpeed(0.1);
+
+  if (kpState.nextIdx >= 10) {
+    kpState.autoRunning = false;
+    beginKPPlayByPlayClash();
   } else {
-    rollBlindKPChar();
+    render();
   }
 }
 
-function toggleKPAutoFilter(): void {
-  if (kpState.complete || kpState.subMode !== "roulette") return;
-  kpState.autoRunning = !kpState.autoRunning;
+async function runKPAutoFilter(): Promise<void> {
+  if (kpState.autoRunning || kpState.complete || kpState.clashing) return;
+  kpState.autoRunning = true;
   render();
-  if (kpState.autoRunning) {
-    if (!kpState.spinning) startKPRouletteLoop();
-    kpAutoTimer = window.setTimeout(() => {
-      const idx = getNextOpenKPSlot();
-      if (idx !== -1 && kpState.autoRunning && activeMode === "kp") lockCurrentKPIntoSlot(idx);
-    }, 480);
+  while (kpState.autoRunning && !kpState.complete && !kpState.clashing && activeMode === "kp") {
+    lockNextKPRoulette();
+    if (kpState.nextIdx >= 10) break;
+    await sleep(340);
+  }
+  kpState.autoRunning = false;
+}
+
+function lockBlindKPSlot(idx: number): void {
+  if (kpState.complete || kpState.clashing || kpState.spinning || kpState.slots[idx]) return;
+  kpState.slots[idx] = kpState.current;
+  kpState.justSlammedIdx = idx;
+  sound.lock(false);
+  fx.boostSpeed(0.08);
+  const allFilled = kpState.slots.every(Boolean);
+  if (allFilled) {
+    beginKPPlayByPlayClash();
   } else {
-    window.clearTimeout(kpAutoTimer);
+    kpState.current = pickUniqueKPChar();
+    kpState.spinning = true;
+    render();
+    window.setTimeout(() => {
+      if (activeMode !== "kp") return;
+      runCardSpin("kp-roulette-img", "kp-roulette-name", "kp-roulette-uni", "kp-roulette-frame", kpState.current, () => {
+        kpState.spinning = false;
+        render();
+      });
+    }, 80);
   }
 }
 
-function computeKPScores() {
-  const killers = kpState.slots.slice(0, 5).filter((c): c is Character => Boolean(c));
-  const protectors = kpState.slots.slice(5, 10).filter((c): c is Character => Boolean(c));
-  const killPower = killers.reduce((s, c) => s + c.overall, 0);
-  const protectPower = protectors.reduce((s, c) => s + c.overall, 0);
-  const topKiller = [...killers].sort((a, b) => b.overall - a.overall)[0];
-  const topProtector = [...protectors].sort((a, b) => b.overall - a.overall)[0];
-  return { killPower, protectPower, topKiller, topProtector };
+function renderKPMode(): void {
+  const renderSlot = (idx: number, side: "kill" | "protect") => {
+    const c = kpState.slots[idx];
+    const isActive = kpState.subMode === "roulette" && !kpState.complete && !kpState.clashing && kpState.nextIdx === idx;
+    const pickable = kpState.subMode === "blind" && !c && !kpState.spinning && !kpState.complete && !kpState.clashing;
+    const slam = kpState.justSlammedIdx === idx ? "slam" : "";
+    return `
+      <div class="kp-slot-row">
+        <span class="kp-num ${side}">${idx + 1}</span>
+        <button
+          type="button"
+          class="kp-slot ${c ? "filled" : ""} ${isActive ? "active-target" : ""} ${pickable ? "pickable" : ""} ${slam}"
+          data-kp-slot="${idx}"
+          ${pickable ? "" : "disabled"}
+        >
+          ${c ? portraitImgHTML(c) : `<span class="kp-slot-num-inside">${idx + 1}</span>`}
+        </button>
+        <span class="kp-mini-name">${c ? escapeHTML(c.name) : side === "kill" ? "Killer" : "Protector"}</span>
+      </div>`;
+  };
+
+  const ladderHTML = `
+    <div class="kp-ladder">
+      ${[0, 1, 2, 3, 4].map((i) => renderSlot(i, "kill")).join("")}
+      <div class="kp-divider">
+        <div class="kp-divider-top">💀 TRYING TO KILL YOU</div>
+        <div class="kp-divider-beam"></div>
+        <div class="kp-divider-bot">🛡️ PROTECTING YOU</div>
+      </div>
+      ${[5, 6, 7, 8, 9].map((i) => renderSlot(i, "protect")).join("")}
+    </div>`;
+
+  let rightHTML = "";
+  if (kpState.clashing || kpState.complete) {
+    const protWins = kpState.clashPairs.filter((p) => p.protectedWon).length;
+    const killWins = kpState.clashPairs.length - protWins;
+    const survived = protWins >= 3;
+    rightHTML = `
+      <div class="kp-clash-panel">
+        <div class="kp-clash-head">
+          <span class="kp-score-pill kill">💀 KILLERS: ${killWins}</span>
+          <span class="kp-clash-title">⚔️ 5v5 PLAY-BY-PLAY CLASH</span>
+          <span class="kp-score-pill prot">🛡️ PROTECTORS: ${protWins}</span>
+        </div>
+        <div class="kp-pair-list">
+          ${[0, 1, 2, 3, 4]
+            .map((i) => {
+              const p = kpState.clashPairs[i];
+              if (!p) {
+                return `<div class="kp-pair-row waiting"><span>ROUND ${i + 1}: #${i + 1} vs #${i + 6} — CLASHING...</span></div>`;
+              }
+              return `
+                <div class="kp-pair-row ${p.protectedWon ? "prot-win" : "kill-win"}">
+                  <div class="kp-pair-side">
+                    <div class="kp-pair-img">${portraitImgHTML(p.killer)}</div>
+                    <span class="kp-pair-name">${escapeHTML(p.killer.name)}</span>
+                    <strong class="kp-pair-pts">${p.killScore}</strong>
+                  </div>
+                  <span class="kp-pair-badge ${p.protectedWon ? "prot" : "kill"}">${p.protectedWon ? "🛡️ SAVED" : "💀 KO!"}</span>
+                  <div class="kp-pair-side right">
+                    <strong class="kp-pair-pts">${p.protScore}</strong>
+                    <span class="kp-pair-name">${escapeHTML(p.protector.name)}</span>
+                    <div class="kp-pair-img">${portraitImgHTML(p.protector)}</div>
+                  </div>
+                </div>`;
+            })
+            .join("")}
+        </div>
+        ${
+          kpState.complete
+            ? `<div class="kp-final-bar">
+                <div class="kp-final-verdict ${survived ? "win" : "lose"}">${survived ? "🛡️ YOU SURVIVED!" : "💀 ELIMINATED!"}</div>
+                <div class="extra-btn-row">
+                  <button type="button" id="kpShareBtn" class="comic-btn-sm">📋 COPY</button>
+                  <button type="button" id="kpPlayAgainBtn" class="comic-btn-sm primary">↻ PLAY AGAIN</button>
+                </div>
+              </div>`
+            : ""
+        }
+      </div>`;
+  } else {
+    const isKillPhase = kpState.subMode === "roulette" && kpState.nextIdx < 5;
+    rightHTML = `
+      <div class="kp-submode-bar" role="group" aria-label="Kill/Protect mode">
+        <button type="button" class="submode-pill" data-kp-sub="roulette" aria-pressed="${kpState.subMode === "roulette"}">⚡ ROULETTE (1→10)</button>
+        <button type="button" class="submode-pill" data-kp-sub="blind" aria-pressed="${kpState.subMode === "blind"}">🎯 BLIND PICK</button>
+      </div>
+      <div class="kp-phase-tag ${kpState.subMode === "blind" ? "protect" : isKillPhase ? "kill" : "protect"}">
+        ${kpState.subMode === "blind" ? "TAP ANY OPEN SLOT 1–10 TO LOCK CARD!" : isKillPhase ? `SLOT #${kpState.nextIdx + 1} · TRYING TO KILL YOU!` : `SLOT #${kpState.nextIdx + 1} · PROTECTING YOU!`}
+      </div>
+      ${heroCardHTML(kpState.current, {
+        size: "xl",
+        isHolo: isHoloCard(kpState.current.id),
+        spinning: kpState.subMode === "roulette" || kpState.spinning,
+        frameId: "kp-roulette-frame",
+        imgId: "kp-roulette-img",
+        nameId: "kp-roulette-name",
+        uniId: "kp-roulette-uni",
+      })}
+      ${
+        kpState.subMode === "roulette"
+          ? `<div class="kp-controls">
+              <button type="button" id="kpLockBtn" class="comic-cta" ${kpState.autoRunning ? "disabled" : ""}>💥 LOCK #${kpState.nextIdx + 1}!</button>
+              <button type="button" id="kpAutoBtn" class="comic-cta secondary" ${kpState.autoRunning ? "disabled" : ""}>🎬 AUTO FILTER</button>
+            </div>`
+          : ""
+      }`;
+  }
+
+  stageMount.innerHTML = `
+    <section class="kp-game" aria-label="Kill or Protect">
+      ${ladderHTML}
+      <div class="kp-stage">${rightHTML}</div>
+    </section>
+  `;
+
+  stageMount.querySelectorAll<HTMLButtonElement>("[data-kp-sub]").forEach((b) =>
+    b.addEventListener("click", () => {
+      sound.click();
+      startNewKPGame(b.dataset.kpSub as KPSubMode);
+    })
+  );
+  stageMount.querySelectorAll<HTMLButtonElement>("[data-kp-slot]").forEach((b) =>
+    b.addEventListener("click", () => {
+      if (kpState.subMode === "blind") lockBlindKPSlot(Number(b.dataset.kpSlot));
+    })
+  );
+  document.getElementById("kpLockBtn")?.addEventListener("click", lockNextKPRoulette);
+  document.getElementById("kp-roulette-frame")?.addEventListener("click", () => {
+    if (kpState.subMode === "roulette" && !kpState.autoRunning) lockNextKPRoulette();
+  });
+  document.getElementById("kpAutoBtn")?.addEventListener("click", () => void runKPAutoFilter());
+  document.getElementById("kpPlayAgainBtn")?.addEventListener("click", () => {
+    sound.reroll();
+    startNewKPGame(kpState.subMode);
+  });
+  document.getElementById("kpShareBtn")?.addEventListener("click", () => {
+    const pw = kpState.clashPairs.filter((p) => p.protectedWon).length;
+    void shareScore(`HERO ROLL 🛡️ Kill / Protect 5v5 Clash: ${pw >= 3 ? "SURVIVED 🛡️" : "WIPED 💀"} (${pw}-${5 - pw})`);
+  });
 }
 
-/* =========================================================
-   MODE 3: BLIND RANK 5 (1 = STRONGEST -> 5 = WEAKEST)
-========================================================= */
-let rankState: BlindRankState = createFreshRankState();
+// =========================================================================
+// MODE 3 & MODE 4: BLIND RANK (5 OR 10) + STAT-SPECIFIC BLIND RANK (5 OR 10)
+// =========================================================================
+interface RankGameState {
+  isStatMode: boolean;
+  statKey: StatKey;
+  size: 5 | 10;
+  slots: (Character | null)[];
+  deck: Character[];
+  current: Character;
+  skipsLeft: number;
+  spinning: boolean;
+  complete: boolean;
+  justSlammedIdx: number;
+}
 
-function createFreshRankState(): BlindRankState {
-  const deck = shuffle(activePool());
-  const current = deck.shift()!;
-  preloadChars([current, ...deck.slice(0, 8)]);
+function createFreshRankState(isStatMode: boolean): RankGameState {
+  const size = settings.rankSize;
+  const statKey = settings.statRankStat;
+  const rng = getRoundRng(isStatMode ? `statrank-${statKey}-${size}` : `rank-${size}`);
+  const deck = drawDeck(settings.selectedUniverses, size + 8, settings.balancedMix, rng);
+  const current = deck.pop()!;
+  unlockCard(current);
   return {
+    isStatMode,
+    statKey,
+    size,
+    slots: Array(size).fill(null),
     deck,
     current,
-    slots: Array(5).fill(null),
-    skipsLeft: 1,
+    skipsLeft: size === 10 ? 2 : 1,
     spinning: false,
     complete: false,
-    justSlammedIdx: null,
+    justSlammedIdx: -1,
   };
 }
 
-function startNewRankGame(withSpin = true): void {
-  clearAllTimers();
-  rankState = createFreshRankState();
-  render();
-  if (withSpin && activeMode === "rank") {
+let rankState: RankGameState = createFreshRankState(false);
+
+function startNewRankGame(isStatMode: boolean, animate = true): void {
+  stopAllTimers();
+  rankState = createFreshRankState(isStatMode);
+  if (animate) {
     rankState.spinning = true;
     render();
-    runCardSpin("rank-draw-img", "rank-draw-name", "rank-draw-uni", "rank-draw-frame", rankState.current, "rank", () => {
+    runCardSpin("rank-draw-img", "rank-draw-name", "rank-draw-uni", "rank-draw-frame", rankState.current, () => {
       rankState.spinning = false;
       render();
-    }, 440);
+    });
+  } else {
+    render();
+  }
+}
+
+function rankValue(c: Character, st: RankGameState): number {
+  return st.isStatMode ? c.stats[st.statKey] : c.overall;
+}
+
+function computeRankAccuracy(st: RankGameState): { accuracy: number; trueRankMap: Map<string, number> } {
+  const chars = st.slots.filter((c): c is Character => Boolean(c));
+  const sorted = [...chars].sort((a, b) => rankValue(b, st) - rankValue(a, st) || b.overall - a.overall);
+  const trueRankMap = new Map<string, number>();
+  sorted.forEach((c, idx) => trueRankMap.set(c.id, idx + 1));
+
+  const maxErr = st.size === 10 ? 50 : 12;
+  let totalErr = 0;
+  st.slots.forEach((c, idx) => {
+    if (!c) return;
+    totalErr += Math.abs((trueRankMap.get(c.id) ?? idx + 1) - (idx + 1));
+  });
+  const accuracy = Math.max(0, Math.round((1 - totalErr / maxErr) * 100));
+  return { accuracy, trueRankMap };
+}
+
+function placeBlindRank(idx: number): void {
+  if (rankState.spinning || rankState.complete || rankState.slots[idx]) return;
+  const char = rankState.current;
+  const fromEl = document.getElementById("rank-draw-frame");
+  const toEl = document.querySelector<HTMLElement>(`[data-rank-slot="${idx}"]`);
+  flyCardTo(fromEl, toEl, char);
+
+  rankState.slots[idx] = char;
+  rankState.justSlammedIdx = idx;
+  sound.lock(idx === 0);
+  fx.boostSpeed(0.08);
+
+  if (rankState.slots.every(Boolean)) {
+    rankState.complete = true;
+    const { accuracy } = computeRankAccuracy(rankState);
+    if (accuracy >= 70) {
+      sound.victory();
+      fx.confetti();
+      showFlashBanner(`🏆 ${accuracy}% ACCURACY!`);
+    } else {
+      sound.defeat();
+      fx.shake(true);
+    }
+    handleTwoPlayerCompletion(accuracy, `${accuracy}% accuracy`);
+    render();
+  } else {
+    const next = rankState.deck.pop()!;
+    unlockCard(next);
+    rankState.current = next;
+    rankState.spinning = true;
+    render();
+    window.setTimeout(() => {
+      if (activeMode !== "rank" && activeMode !== "statrank") return;
+      runCardSpin("rank-draw-img", "rank-draw-name", "rank-draw-uni", "rank-draw-frame", next, () => {
+        rankState.spinning = false;
+        rankState.justSlammedIdx = -1;
+        render();
+      });
+    }, 90);
   }
 }
 
 function skipRankCard(): void {
   if (rankState.spinning || rankState.complete || rankState.skipsLeft <= 0) return;
-  rankState.skipsLeft -= 1;
-  const next = rankState.deck.shift() ?? activePool()[0];
+  rankState.skipsLeft--;
+  const next = rankState.deck.pop()!;
+  unlockCard(next);
   rankState.current = next;
-  sound.reroll();
-  const frame = document.getElementById("rank-draw-frame");
-  if (frame) {
-    const r = frame.getBoundingClientRect();
-    fx.burstImpact(r.left + r.width / 2, r.top + r.height / 2, "#38bdf8", 0.9);
-    fx.popWord(r.left + r.width / 2, r.top + 8, "SKIPPED!", "#38bdf8");
-  }
   rankState.spinning = true;
+  sound.reroll();
   render();
-  runCardSpin("rank-draw-img", "rank-draw-name", "rank-draw-uni", "rank-draw-frame", next, "rank", () => {
+  runCardSpin("rank-draw-img", "rank-draw-name", "rank-draw-uni", "rank-draw-frame", next, () => {
     rankState.spinning = false;
     render();
-  }, 460);
-}
-
-async function placeBlindRank(idx: number): Promise<void> {
-  if (rankState.spinning || rankState.complete || rankState.slots[idx] !== null) return;
-  const char = rankState.current;
-  const fromEl = document.getElementById("rank-draw-frame");
-  const toEl = document.querySelector<HTMLElement>(`[data-rank-slot="${idx}"]`);
-
-  rankState.spinning = true;
-  await fx.flyCard(fromEl, toEl, char.portrait);
-
-  rankState.slots[idx] = char;
-  rankState.justSlammedIdx = idx;
-  rankState.spinning = false;
-  sound.lockIn(0.75);
-  fx.shakeStage(false);
-
-  if (toEl) {
-    const r = toEl.getBoundingClientRect();
-    fx.burstImpact(r.left + r.width / 2, r.top + r.height / 2, "#facc15", 0.9);
-    fx.popWord(r.left + r.width / 2, r.top + r.height / 2, `RANK #${idx + 1}!`, "#facc15");
-  }
-
-  if (rankState.slots.every((s) => s !== null)) {
-    rankState.complete = true;
-    render();
-    const { accuracy } = computeRankAccuracy();
-    fx.shakeStage(true);
-    if (accuracy >= 70) {
-      sound.victory();
-      fx.victoryExplosion();
-    } else {
-      sound.defeat();
-      fx.defeatShatter();
-    }
-  } else {
-    const next = rankState.deck.shift() ?? activePool()[0];
-    rankState.current = next;
-    render();
-    window.setTimeout(() => {
-      rankState.justSlammedIdx = null;
-      rankState.spinning = true;
-      render();
-      runCardSpin("rank-draw-img", "rank-draw-name", "rank-draw-uni", "rank-draw-frame", next, "rank", () => {
-        rankState.spinning = false;
-        render();
-      }, 400);
-    }, 90);
-  }
-}
-
-function computeRankAccuracy() {
-  const placed = rankState.slots.filter((c): c is Character => Boolean(c));
-  const sorted = [...placed].sort((a, b) => b.overall - a.overall);
-  let totalErr = 0;
-  const trueRankMap = new Map<string, number>();
-  sorted.forEach((c, i) => trueRankMap.set(c.id, i + 1));
-  placed.forEach((c, i) => {
-    const trueRank = trueRankMap.get(c.id) ?? i + 1;
-    totalErr += Math.abs(i + 1 - trueRank);
   });
-  // Max Manhattan error for 5 items is 12
-  const accuracy = Math.max(0, Math.round(((12 - totalErr) / 12) * 100));
-  return { accuracy, trueRankMap };
-}
-
-/* =========================================================
-   MODE 4: SQUAD 5 (BUILD A 5-ROLE TEAM VS RIVAL SQUAD)
-========================================================= */
-let squadState: SquadGameState = createFreshSquadState();
-
-function createFreshSquadState(): SquadGameState {
-  const deck = shuffle(activePool());
-  const rivalSquad = deck.splice(0, 5);
-  const current = deck.shift()!;
-  preloadChars([current, ...rivalSquad, ...deck.slice(0, 8)]);
-  return {
-    deck,
-    current,
-    rerollsLeft: 1,
-    mySquad: Array(5).fill(null),
-    rivalSquad,
-    revealedCount: 0,
-    spinning: false,
-    clashing: false,
-    complete: false,
-    justSlammedIdx: null,
-  };
-}
-
-function startNewSquadGame(withSpin = true): void {
-  clearAllTimers();
-  squadState = createFreshSquadState();
-  render();
-  if (withSpin && activeMode === "squad") {
-    squadState.spinning = true;
-    render();
-    runCardSpin("squad-draw-img", "squad-draw-name", "squad-draw-uni", "squad-draw-frame", squadState.current, "squad", () => {
-      squadState.spinning = false;
-      render();
-    }, 440);
-  }
-}
-
-function rerollSquadCard(): void {
-  if (squadState.spinning || squadState.clashing || squadState.complete || squadState.rerollsLeft <= 0) return;
-  squadState.rerollsLeft -= 1;
-  const next = squadState.deck.shift() ?? activePool()[0];
-  squadState.current = next;
-  sound.reroll();
-  const frame = document.getElementById("squad-draw-frame");
-  if (frame) {
-    const r = frame.getBoundingClientRect();
-    fx.burstImpact(r.left + r.width / 2, r.top + r.height / 2, "#facc15", 0.9);
-    fx.popWord(r.left + r.width / 2, r.top + 8, "REROLL!", "#facc15");
-  }
-  squadState.spinning = true;
-  render();
-  runCardSpin("squad-draw-img", "squad-draw-name", "squad-draw-uni", "squad-draw-frame", next, "squad", () => {
-    squadState.spinning = false;
-    render();
-  }, 460);
-}
-
-async function placeSquadRole(idx: number): Promise<void> {
-  if (squadState.spinning || squadState.clashing || squadState.complete || squadState.mySquad[idx] !== null) return;
-  const char = squadState.current;
-  const role = SQUAD_ROLES[idx];
-  const fromEl = document.getElementById("squad-draw-frame");
-  const toEl = document.querySelector<HTMLElement>(`[data-squad-slot="${idx}"]`);
-
-  squadState.spinning = true;
-  await fx.flyCard(fromEl, toEl, char.portrait);
-
-  squadState.mySquad[idx] = char;
-  squadState.justSlammedIdx = idx;
-  squadState.spinning = false;
-  const score = role.scoreOf(char);
-  sound.lockIn(score / 40);
-  fx.shakeStage(score >= 36);
-
-  if (toEl) {
-    const r = toEl.getBoundingClientRect();
-    fx.burstImpact(r.left + r.width / 2, r.top + r.height / 2, score >= 34 ? "#facc15" : "#38bdf8", 0.95);
-    fx.popWord(r.left + r.width / 2, r.top + r.height / 2, score >= 36 ? "ELITE!!" : "LOCKED!", "#facc15", `${score} PTS`);
-  }
-
-  if (squadState.mySquad.every((s) => s !== null)) {
-    render();
-    runSquadClashFinale();
-  } else {
-    const next = squadState.deck.shift() ?? activePool()[0];
-    squadState.current = next;
-    render();
-    window.setTimeout(() => {
-      squadState.justSlammedIdx = null;
-      squadState.spinning = true;
-      render();
-      runCardSpin("squad-draw-img", "squad-draw-name", "squad-draw-uni", "squad-draw-frame", next, "squad", () => {
-        squadState.spinning = false;
-        render();
-      }, 400);
-    }, 90);
-  }
-}
-
-async function runSquadClashFinale(): Promise<void> {
-  squadState.clashing = true;
-  squadState.revealedCount = 0;
-  triggerFlashBanner("⚔️ RIVAL SQUAD AMBUSH! ⚔️");
-  sound.switchSides();
-  render();
-  await sleep(650);
-
-  let myWins = 0;
-  for (let i = 0; i < 5; i++) {
-    if (activeMode !== "squad") return;
-    squadState.revealedCount = i + 1;
-    const role = SQUAD_ROLES[i];
-    const mine = role.scoreOf(squadState.mySquad[i]!);
-    const foe = role.scoreOf(squadState.rivalSquad[i]);
-    if (mine >= foe) myWins++;
-    sound.tallyStep(i + 2);
-    render();
-    const slotEl = document.querySelector<HTMLElement>(`[data-squad-slot="${i}"]`);
-    if (slotEl) {
-      const r = slotEl.getBoundingClientRect();
-      fx.burstImpact(r.left + r.width / 2, r.top + r.height / 2, mine >= foe ? "#22c55e" : "#ef4444", 0.85);
-    }
-    await sleep(310);
-  }
-
-  squadState.clashing = false;
-  squadState.complete = true;
-  render();
-  fx.shakeStage(true);
-  if (myWins >= 3) {
-    sound.victory();
-    fx.victoryExplosion();
-  } else {
-    sound.defeat();
-    fx.defeatShatter();
-  }
-}
-
-/* =========================================================
-   MODE 5: SURVIVAL GAUNTLET (1v1 STREAK CLASH)
-========================================================= */
-function loadBestStreak(): number {
-  try {
-    return Number(localStorage.getItem("hero-roll-best-streak") || "0") || 0;
-  } catch {
-    return 0;
-  }
-}
-
-function saveBestStreak(n: number): void {
-  try {
-    localStorage.setItem("hero-roll-best-streak", String(n));
-  } catch {
-    // ignore
-  }
-}
-
-let gauntletState: GauntletState = createFreshGauntletState();
-
-function pickArena(): GauntletArena {
-  return GAUNTLET_ARENAS[Math.floor(Math.random() * GAUNTLET_ARENAS.length)];
-}
-
-function arenaScore(c: Character, arena: GauntletArena): number {
-  if (arena.key === "OVERALL") return c.overall;
-  return c.stats[arena.key] * 5;
-}
-
-function createFreshGauntletState(keepChamp?: Character, streak = 0, swapsLeft = 1): GauntletState {
-  const pool = shuffle(activePool());
-  const champion = keepChamp ?? pool[0];
-  const challenger = pool.find((c) => c.id !== champion.id) ?? pool[1];
-  preloadChars([champion, challenger, ...pool.slice(0, 6)]);
-  return {
-    champion,
-    challenger,
-    arena: pickArena(),
-    streak,
-    bestStreak: loadBestStreak(),
-    swapsLeft,
-    spinning: false,
-    resolved: false,
-    playerWon: false,
-    champScore: 0,
-    foeScore: 0,
-  };
-}
-
-function startFreshGauntlet(withSpin = true): void {
-  clearAllTimers();
-  gauntletState = createFreshGauntletState();
-  render();
-  if (withSpin && activeMode === "gauntlet") {
-    gauntletState.spinning = true;
-    render();
-    runCardSpin("g-foe-img", "g-foe-name", "g-foe-uni", "g-foe-card", gauntletState.challenger, "gauntlet", () => {
-      gauntletState.spinning = false;
-      render();
-    }, 440);
-  }
-}
-
-function swapGauntletChampion(): void {
-  if (gauntletState.spinning || gauntletState.resolved || gauntletState.swapsLeft <= 0) return;
-  gauntletState.swapsLeft -= 1;
-  const pool = shuffle(activePool()).filter((c) => c.id !== gauntletState.champion.id && c.id !== gauntletState.challenger.id);
-  const nextChamp = pool[0] ?? activePool()[0];
-  gauntletState.champion = nextChamp;
-  sound.reroll();
-  gauntletState.spinning = true;
-  render();
-  runCardSpin("g-you-img", "g-you-name", "g-you-uni", "g-you-card", nextChamp, "gauntlet", () => {
-    gauntletState.spinning = false;
-    render();
-  }, 460);
-}
-
-function fightGauntletRound(): void {
-  if (gauntletState.spinning || gauntletState.resolved) return;
-  const cs = arenaScore(gauntletState.champion, gauntletState.arena);
-  const fs = arenaScore(gauntletState.challenger, gauntletState.arena);
-  // Slight tie-breaker goes to higher overall, then player
-  const playerWon = cs > fs || (cs === fs && gauntletState.champion.overall >= gauntletState.challenger.overall);
-
-  gauntletState.champScore = cs;
-  gauntletState.foeScore = fs;
-  gauntletState.playerWon = playerWon;
-  gauntletState.resolved = true;
-
-  if (playerWon) {
-    gauntletState.streak += 1;
-    if (gauntletState.streak > gauntletState.bestStreak) {
-      gauntletState.bestStreak = gauntletState.streak;
-      saveBestStreak(gauntletState.bestStreak);
-    }
-    sound.victory();
-    fx.victoryExplosion();
-  } else {
-    sound.defeat();
-    fx.defeatShatter();
-  }
-  fx.shakeStage(true);
-  const midX = window.innerWidth / 2;
-  const midY = window.innerHeight * 0.46;
-  fx.burstImpact(midX, midY, playerWon ? "#facc15" : "#ef4444", 1.35);
-  fx.popWord(midX, midY - 14, playerWon ? "K.O.!!" : "DEFEATED!", playerWon ? "#facc15" : "#ef4444", `${cs} VS ${fs}`);
-  render();
-}
-
-function nextGauntletChallenger(): void {
-  if (!gauntletState.resolved || !gauntletState.playerWon) {
-    startFreshGauntlet(true);
-    return;
-  }
-  clearAllTimers();
-  gauntletState = createFreshGauntletState(gauntletState.champion, gauntletState.streak, gauntletState.swapsLeft);
-  gauntletState.spinning = true;
-  render();
-  runCardSpin("g-foe-img", "g-foe-name", "g-foe-uni", "g-foe-card", gauntletState.challenger, "gauntlet", () => {
-    gauntletState.spinning = false;
-    render();
-  }, 440);
-}
-
-/* =========================================================
-   RENDERERS FOR ALL 5 MODES
-========================================================= */
-function starburstSVG(colorA = "#facc15", colorB = "#fb923c"): string {
-  const polys = Array.from({ length: 16 }, (_, i) => {
-    const a = (i * 360) / 16;
-    return `<polygon points="0,0 130,-14 130,14" fill="${i % 2 === 0 ? colorA : colorB}" transform="rotate(${a})"/>`;
-  }).join("");
-  return `<svg class="target-burst-bg" viewBox="-135 -135 270 270" aria-hidden="true">${polys}</svg>`;
-}
-
-function renderStatMode(): void {
-  const t = statState.target;
-  const filledCount = Object.keys(statState.slots).length;
-  const currentTotal =
-    statState.tallying || statState.complete
-      ? statState.displayedPower
-      : Object.values(statState.slots).reduce((s, e) => s + (e?.score ?? 0), 0);
-  const won = currentTotal >= statState.targetThreat;
-  const alignClass = t.alignment === "VILLAIN" ? "villain" : t.alignment === "ANTI-HERO" ? "anti-hero" : "";
-
-  const renderSlot = (stat: (typeof STATS)[number]) => {
-    const entry = statState.slots[stat.key];
-    const lit = statState.litSlot === stat.key ? "tally-lit" : "";
-    const slam = statState.justSlammed === stat.key ? "slam" : "";
-    if (entry) {
-      return `
-        <div class="stat-cell">
-          <span class="stat-caption">${stat.label}</span>
-          <button type="button" class="stat-slot filled ${slam} ${lit}" data-stat-slot="${stat.key}" disabled>
-            <img src="${entry.character.portrait}" alt="${entry.character.name}" />
-            <span class="slot-score ${entry.score >= 17 ? "crit" : ""}">+${entry.score}</span>
-            <span class="slot-name">${entry.character.name}</span>
-          </button>
-        </div>`;
-    }
-    return `
-      <div class="stat-cell">
-        <span class="stat-caption">${stat.label}</span>
-        <button type="button" class="stat-slot open" data-stat-slot="${stat.key}" ${statState.spinning || statState.tallying || statState.complete ? "disabled" : ""}>
-          <span class="slot-plus" aria-hidden="true">+</span>
-        </button>
-      </div>`;
-  };
-
-  let topHTML = "";
-  if (statState.complete) {
-    const margin = Math.abs(currentTotal - statState.targetThreat);
-    topHTML = `
-      <div class="outcome-banner">
-        <div class="outcome-word ${won ? "" : "defeat"}">${won ? "VICTORY!" : "DEFEAT!"}</div>
-        <div class="outcome-sub">${won ? `BEAT ${t.name} BY +${margin}` : `${t.name} WINS BY ${margin}`}</div>
-        <button type="button" id="statPlayAgain" class="comic-cta">↻ ROLL AGAIN!</button>
-      </div>`;
-  } else if (statState.tallying) {
-    topHTML = `<div class="outcome-banner"><div class="outcome-word" style="font-size:clamp(2rem,5.5dvh,3rem)">TALLYING...</div></div>`;
-  } else {
-    topHTML = `
-      <div class="draw-zone">
-        <div class="draw-row">
-          <button type="button" id="statRerollBtn" class="reroll-btn" ${statState.rerollsLeft <= 0 || statState.spinning ? "disabled" : ""}>
-            <span class="r-main">🎲 REROLL</span>
-            <span class="r-sub">${statState.rerollsLeft} LEFT</span>
-          </button>
-          <div id="stat-draw-frame" class="draw-card-frame ${statState.spinning ? "spinning" : ""}">
-            <img id="stat-draw-img" src="${statState.current.portrait}" alt="${statState.current.name}" />
-            ${uniBadgeHTML(statState.current, "stat-draw-uni")}
-            <div id="stat-draw-name" class="card-nameplate">${statState.current.name}</div>
-          </div>
-        </div>
-        <div class="action-ribbon">TAP A STAT TO PLACE! (${filledCount}/7)</div>
-      </div>`;
-  }
-
-  stageMount.innerHTML = `
-    <section class="stat-game" aria-label="7-Stat Roll Game">
-      <div class="stat-center-col">
-        ${topHTML}
-        <div class="stat-grid-wrap">
-          <div class="stat-row row-1">${STATS.filter((s) => s.row === 1).map(renderSlot).join("")}</div>
-          <div class="stat-row row-2">${STATS.filter((s) => s.row === 2).map(renderSlot).join("")}</div>
-        </div>
-      </div>
-
-      <div class="stat-bottom-mobile">
-        <aside class="stat-target-col">
-          <div class="target-starburst">
-            ${starburstSVG("#facc15", t.accent)}
-            <div class="target-card">
-              <img src="${t.portrait}" alt="${t.name}" />
-              <span class="alignment-tag ${alignClass}">${t.alignment}</span>
-              ${uniBadgeHTML(t)}
-            </div>
-            <div class="target-nameplate">${t.name}</div>
-          </div>
-          ${filledCount === 0 && !statState.complete ? `<button type="button" id="swapTargetBtn" class="swap-target-btn">🎲 NEW TARGET</button>` : ""}
-        </aside>
-
-        <aside class="stat-score-col">
-          ${currentTotal > 0 || statState.complete || statState.tallying ? `
-            <div class="score-tile">
-              <div class="score-big ${statState.tallying ? "bump" : ""}">${currentTotal}</div>
-              <div class="score-ribbon yours">YOUR POWER</div>
-            </div>` : ""}
-          <div class="score-tile">
-            <div class="score-big">${statState.targetThreat}</div>
-            <div class="score-ribbon threat">THREAT LEVEL</div>
-          </div>
-        </aside>
-      </div>
-    </section>
-  `;
-
-  document.querySelectorAll<HTMLButtonElement>("[data-stat-slot]").forEach((btn) =>
-    btn.addEventListener("click", () => placeStatCard(btn.dataset.statSlot as StatKey))
-  );
-  document.getElementById("statRerollBtn")?.addEventListener("click", rerollStatCard);
-  document.getElementById("statPlayAgain")?.addEventListener("click", () => startNewStatGame(true));
-  document.getElementById("swapTargetBtn")?.addEventListener("click", () => {
-    sound.reroll();
-    startNewStatGame(true);
-  });
-}
-
-function renderKPMode(): void {
-  const nextIdx = getNextOpenKPSlot();
-  const isKillPhase = nextIdx !== -1 && nextIdx < 5;
-
-  const renderSlot = (idx: number) => {
-    const char = kpState.slots[idx];
-    const isKill = idx < 5;
-    const isNext = kpState.subMode === "roulette" && idx === nextIdx;
-    const isPickable = kpState.subMode === "blind" && !char && !kpState.spinning && !kpState.complete;
-    const slam = kpState.justSlammedIdx === idx ? "slam" : "";
-    return `
-      <div class="kp-slot-row">
-        <span class="kp-num ${isKill ? "kill" : "protect"}">${idx + 1}</span>
-        <button type="button" class="kp-slot ${char ? "filled" : ""} ${isNext ? "active-target" : ""} ${isPickable ? "pickable" : ""} ${slam}" data-kp-slot="${idx}" ${!isPickable ? "disabled" : ""}>
-          ${char ? `<img src="${char.portrait}" alt="${char.name}" />` : `<span class="kp-slot-num-inside">${idx + 1}</span>`}
-        </button>
-        ${char ? `<span class="kp-mini-name">${char.name}</span>` : ""}
-      </div>`;
-  };
-
-  let rightHTML = "";
-  if (kpState.complete) {
-    const { killPower, protectPower, topKiller, topProtector } = computeKPScores();
-    const diff = protectPower - killPower;
-    const survived = diff >= 0;
-    const verdict = diff >= 35 ? "YOU SURVIVED!" : diff >= 0 ? "BARELY MADE IT!" : "YOU'RE COOKED!";
-    const total = killPower + protectPower || 1;
-    const killPct = Math.round((killPower / total) * 100);
-
-    rightHTML = `
-      <div class="outcome-banner">
-        <div class="outcome-word ${survived ? "" : "defeat"}">${verdict}</div>
-      </div>
-      <div class="kp-verdict-box">
-        <div class="kp-clash-meter">
-          <div class="kp-bar-nums">
-            <span style="color:#fca5a5">KILL ME: ${killPower}</span>
-            <span style="color:#7dd3fc">PROTECT ME: ${protectPower}</span>
-          </div>
-          <div class="kp-bar-track">
-            <div class="kp-bar-kill" style="inline-size:${killPct}%"></div>
-            <div class="kp-bar-protect" style="inline-size:${100 - killPct}%"></div>
-          </div>
-        </div>
-        <div class="kp-mvp-row">
-          <div class="kp-mvp-pill"><span>BIGGEST THREAT</span><strong>${topKiller?.name ?? "—"} (${topKiller?.overall ?? 0})</strong></div>
-          <div class="kp-mvp-pill"><span>MVP PROTECTOR</span><strong>${topProtector?.name ?? "—"} (${topProtector?.overall ?? 0})</strong></div>
-        </div>
-        <button type="button" id="kpPlayAgain" class="comic-cta">↻ ROLL AGAIN!</button>
-      </div>`;
-  } else {
-    const phaseLabel =
-      kpState.subMode === "blind"
-        ? "TAP ANY SLOT 1–5 (KILL) OR 6–10 (PROTECT)!"
-        : isKillPhase
-          ? `SLOT #${nextIdx + 1} — TRYING TO KILL YOU!`
-          : `SLOT #${nextIdx + 1} — PROTECTING YOU!`;
-    rightHTML = `
-      <div class="kp-submode-bar">
-        <button type="button" class="submode-pill" data-kp-sub="roulette" aria-pressed="${kpState.subMode === "roulette"}">🎰 ROULETTE (1→10)</button>
-        <button type="button" class="submode-pill" data-kp-sub="blind" aria-pressed="${kpState.subMode === "blind"}">🎯 BLIND PICK</button>
-      </div>
-      <div class="kp-phase-tag ${isKillPhase ? "kill" : "protect"}">${phaseLabel}</div>
-      <div id="kp-roulette-card" class="kp-roulette-card ${kpState.spinning ? "spinning" : ""}" role="button" tabindex="0">
-        <img id="kp-card-img" src="${kpState.current.portrait}" alt="${kpState.current.name}" />
-        ${uniBadgeHTML(kpState.current, "kp-card-uni")}
-        <div id="kp-card-name" class="card-nameplate">${kpState.current.name}</div>
-      </div>
-      ${kpState.subMode === "roulette" ? `
-        <div class="kp-controls">
-          <button type="button" id="kpStopBtn" class="comic-cta ${isKillPhase ? "danger" : "blue"}" ${!kpState.spinning ? "disabled" : ""}>
-            ✋ STOP! (SLOT #${nextIdx + 1})
-          </button>
-          <button type="button" id="kpAutoBtn" class="comic-cta secondary">
-            ${kpState.autoRunning ? "⏸ PAUSE AUTO" : "⚡ AUTO FILTER"}
-          </button>
-        </div>` : `<div class="action-ribbon">TAP A NUMBER ON THE LEFT!</div>`}
-    `;
-  }
-
-  stageMount.innerHTML = `
-    <section class="kp-game" aria-label="Kill Me or Protect Me">
-      <div class="kp-ladder">
-        ${[0, 1, 2, 3, 4].map(renderSlot).join("")}
-        <div class="kp-divider" aria-hidden="true">
-          <span class="kp-divider-top">KILL ME ▲</span>
-          <div class="kp-divider-beam"></div>
-          <span class="kp-divider-bot">PROTECT ME ▼</span>
-        </div>
-        ${[5, 6, 7, 8, 9].map(renderSlot).join("")}
-      </div>
-      <div class="kp-stage">${rightHTML}</div>
-    </section>
-  `;
-
-  document.querySelectorAll<HTMLButtonElement>("[data-kp-sub]").forEach((btn) =>
-    btn.addEventListener("click", () => startNewKPGame(btn.dataset.kpSub as KPSubMode))
-  );
-  document.querySelectorAll<HTMLButtonElement>("[data-kp-slot]").forEach((btn) =>
-    btn.addEventListener("click", () => {
-      if (kpState.subMode === "blind") lockCurrentKPIntoSlot(Number(btn.dataset.kpSlot));
-    })
-  );
-  const stopAction = () => {
-    if (kpState.subMode === "roulette" && kpState.spinning && !kpState.complete) {
-      const idx = getNextOpenKPSlot();
-      if (idx !== -1) lockCurrentKPIntoSlot(idx);
-    }
-  };
-  document.getElementById("kpStopBtn")?.addEventListener("click", stopAction);
-  document.getElementById("kp-roulette-card")?.addEventListener("click", stopAction);
-  document.getElementById("kpAutoBtn")?.addEventListener("click", toggleKPAutoFilter);
-  document.getElementById("kpPlayAgain")?.addEventListener("click", () => startNewKPGame(kpState.subMode));
 }
 
 function renderRankMode(): void {
-  const { accuracy, trueRankMap } = rankState.complete ? computeRankAccuracy() : { accuracy: 0, trueRankMap: new Map<string, number>() };
-  const medals = ["1", "2", "3", "4", "5"];
-  const rankLabels = ["GOAT (#1)", "ELITE (#2)", "SOLID (#3)", "MID (#4)", "WEAKEST (#5)"];
+  if (renderTwoPHandoffIfNeeded(() => startNewRankGame(rankState.isStatMode, true))) return;
 
-  const ladderHTML = [0, 1, 2, 3, 4]
-    .map((idx) => {
-      const c = rankState.slots[idx];
-      const slam = rankState.justSlammedIdx === idx ? "slam" : "";
-      if (c) {
-        let pillHTML = "";
-        if (rankState.complete) {
-          const trueR = trueRankMap.get(c.id) ?? idx + 1;
-          const diff = Math.abs(trueR - (idx + 1));
-          const cls = diff === 0 ? "exact" : diff === 1 ? "close" : "miss";
-          pillHTML = `<span class="rank-verdict-pill ${cls}">TRUE #${trueR} · ${c.overall}</span>`;
-        }
-        return `
-          <button type="button" class="rank-slot-btn filled ${slam}" data-rank-slot="${idx}" disabled>
-            <span class="rank-medal r${idx + 1}">#${medals[idx]}</span>
-            <img class="rank-thumb" src="${c.portrait}" alt="${c.name}" />
-            <div class="rank-slot-info">
-              <span class="rank-slot-title">${c.name}</span>
-              <span class="rank-slot-sub">${c.universe} · ${c.alignment}</span>
-            </div>
-            ${pillHTML}
-          </button>`;
+  const { accuracy, trueRankMap } = rankState.complete
+    ? computeRankAccuracy(rankState)
+    : { accuracy: 0, trueRankMap: new Map<string, number>() };
+
+  const statDef = STATS.find((x) => x.key === rankState.statKey)!;
+  const isTen = rankState.size === 10;
+  const rankLabels5 = ["GOAT (#1)", "ELITE (#2)", "SOLID (#3)", "MID (#4)", "WEAKEST (#5)"];
+
+  const ladderHTML = Array.from({ length: rankState.size }, (_, idx) => {
+    const c = rankState.slots[idx];
+    const slam = rankState.justSlammedIdx === idx ? "slam" : "";
+    const medalCls = idx < 5 ? `r${idx + 1}` : "rlow";
+    if (c) {
+      let pillHTML = "";
+      if (rankState.complete) {
+        const trueR = trueRankMap.get(c.id) ?? idx + 1;
+        const diff = Math.abs(trueR - (idx + 1));
+        const cls = diff === 0 ? "exact" : diff <= 1 ? "close" : "miss";
+        const metric = rankState.isStatMode ? `${statDef.short} ${c.stats[rankState.statKey]}` : `OVR ${c.overall}`;
+        pillHTML = `<span class="rank-verdict-pill ${cls}">#${trueR} · ${metric}</span>`;
       }
       return `
-        <button type="button" class="rank-slot-btn open" data-rank-slot="${idx}" ${rankState.spinning || rankState.complete ? "disabled" : ""}>
-          <span class="rank-medal r${idx + 1}">#${medals[idx]}</span>
+        <button type="button" class="rank-slot-btn filled ${isTen ? "compact-10" : ""} ${slam}" data-rank-slot="${idx}" disabled>
+          <span class="rank-medal ${medalCls}">#${idx + 1}</span>
+          <div class="rank-thumb-wrap${c.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(c, "", "rank-thumb")}</div>
           <div class="rank-slot-info">
-            <span class="rank-slot-title">${rankLabels[idx]}</span>
-            <span class="rank-slot-sub">TAP TO LOCK ${rankState.current.name} HERE</span>
+            <span class="rank-slot-title">${escapeHTML(c.name)}</span>
+            <span class="rank-slot-sub">${c.universe}</span>
           </div>
+          ${pillHTML}
         </button>`;
-    })
-    .join("");
+    }
+    return `
+      <button type="button" class="rank-slot-btn open ${isTen ? "compact-10" : ""}" data-rank-slot="${idx}" ${rankState.spinning || rankState.complete ? "disabled" : ""}>
+        <span class="rank-medal ${medalCls}">#${idx + 1}</span>
+        <div class="rank-slot-info">
+          <span class="rank-slot-title">${isTen ? `RANK #${idx + 1}` : rankLabels5[idx]}</span>
+          <span class="rank-slot-sub">TAP TO LOCK ${escapeHTML(rankState.current.name)}</span>
+        </div>
+      </button>`;
+  }).join("");
+
+  const statSelectorHTML = rankState.isStatMode
+    ? `<div class="statrank-pills" role="group" aria-label="Select ranking stat">
+        ${STATS.map(
+          (st) =>
+            `<button type="button" class="sr-pill" data-sr-stat="${st.key}" aria-pressed="${rankState.statKey === st.key}" style="--sr-c:${st.color}">${st.short}</button>`
+        ).join("")}
+      </div>`
+    : "";
+
+  const sizeToggleHTML = `
+    <div class="rank-size-bar" role="group" aria-label="Blind rank slot count">
+      <button type="button" class="size-pill" data-rank-size="5" aria-pressed="${rankState.size === 5}">RANK 5</button>
+      <button type="button" class="size-pill" data-rank-size="10" aria-pressed="${rankState.size === 10}">RANK 10</button>
+    </div>`;
+
+  const titleText = rankState.isStatMode
+    ? `RANK BY ${statDef.label} (1 BEST → ${rankState.size} LOWEST)`
+    : `BLIND RANK 1 (STRONGEST) → ${rankState.size} (WEAKEST)`;
 
   let rightHTML = "";
   if (rankState.complete) {
-    const title =
-      accuracy >= 92 ? "S-TIER ORACLE!" :
-      accuracy >= 70 ? "SHARP EYE!" :
-      accuracy >= 45 ? "DECENT CALL!" : "PURE CHAOS!";
+    const grade = accuracy >= 92 ? "S+" : accuracy >= 78 ? "A" : accuracy >= 60 ? "B" : accuracy >= 40 ? "C" : "F";
     rightHTML = `
       <div class="outcome-banner">
-        <div class="outcome-word ${accuracy < 50 ? "defeat" : ""}">${title}</div>
-        <div class="outcome-sub">BLIND RANK ACCURACY: ${accuracy}%</div>
-        <button type="button" id="rankPlayAgain" class="comic-cta">↻ BLIND RANK AGAIN!</button>
+        <div class="outcome-word ${accuracy < 50 ? "defeat" : ""}">GRADE ${grade} · ${accuracy}%</div>
+        <div class="outcome-sub">${rankState.isStatMode ? `${statDef.label} BLIND RANK ${rankState.size}` : `BLIND RANK ${rankState.size}`}</div>
+        ${renderTwoPResultPill()}
+        <div class="extra-btn-row">
+          <button type="button" id="rankShareBtn" class="comic-cta secondary">📋 COPY</button>
+          <button type="button" id="rankPlayAgain" class="comic-cta">↻ AGAIN</button>
+        </div>
       </div>`;
   } else {
     rightHTML = `
-      <div id="rank-draw-frame" class="kp-roulette-card rank-draw-card ${rankState.spinning ? "spinning" : ""}" style="cursor:default">
-        <img id="rank-draw-img" src="${rankState.current.portrait}" alt="${rankState.current.name}" />
-        ${uniBadgeHTML(rankState.current, "rank-draw-uni")}
-        <div id="rank-draw-name" class="card-nameplate">${rankState.current.name}</div>
-      </div>
+      ${heroCardHTML(rankState.current, {
+        size: isTen ? "md" : "lg",
+        isHolo: isHoloCard(rankState.current.id),
+        spinning: rankState.spinning,
+        frameId: "rank-draw-frame",
+        imgId: "rank-draw-img",
+        nameId: "rank-draw-name",
+        uniId: "rank-draw-uni",
+      })}
       <div class="rank-right-meta">
-        <div class="action-ribbon rank-ribbon">BLIND RANK 1 (STRONGEST) → 5 (WEAKEST)</div>
+        ${sizeToggleHTML}
+        ${statSelectorHTML}
+        <div class="action-ribbon rank-ribbon">${titleText}</div>
         <button type="button" id="rankSkipBtn" class="comic-cta secondary rank-skip-btn" ${rankState.skipsLeft <= 0 || rankState.spinning ? "disabled" : ""}>
           ⏭️ SKIP (${rankState.skipsLeft} LEFT)
         </button>
@@ -1263,273 +1342,554 @@ function renderRankMode(): void {
   }
 
   stageMount.innerHTML = `
-    <section class="rank-game" aria-label="Blind Rank 5">
-      <div class="rank-ladder">${ladderHTML}</div>
+    <section class="rank-game ${isTen ? "is-rank-10" : ""}" aria-label="${rankState.isStatMode ? "Stat Blind Rank" : "Blind Rank"}">
+      <div class="rank-ladder ${isTen ? "ladder-10" : ""}">${ladderHTML}</div>
       <div class="rank-right">${rightHTML}</div>
     </section>
   `;
 
-  document.querySelectorAll<HTMLButtonElement>("[data-rank-slot]").forEach((btn) =>
+  stageMount.querySelectorAll<HTMLButtonElement>("[data-rank-slot]").forEach((btn) =>
     btn.addEventListener("click", () => placeBlindRank(Number(btn.dataset.rankSlot)))
   );
+  stageMount.querySelectorAll<HTMLButtonElement>("[data-rank-size]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const sz = Number(btn.dataset.rankSize) as 5 | 10;
+      if (sz === settings.rankSize) return;
+      settings.rankSize = sz;
+      saveSettings(settings);
+      sound.click();
+      initTwoPForCurrentMode();
+      startNewRankGame(rankState.isStatMode, true);
+    })
+  );
+  stageMount.querySelectorAll<HTMLButtonElement>("[data-sr-stat]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const sk = btn.dataset.srStat as StatKey;
+      if (sk === settings.statRankStat) return;
+      settings.statRankStat = sk;
+      saveSettings(settings);
+      sound.click();
+      initTwoPForCurrentMode();
+      startNewRankGame(true, true);
+    })
+  );
   document.getElementById("rankSkipBtn")?.addEventListener("click", skipRankCard);
-  document.getElementById("rankPlayAgain")?.addEventListener("click", () => startNewRankGame(true));
+  document.getElementById("rankPlayAgain")?.addEventListener("click", () => {
+    initTwoPForCurrentMode();
+    sound.reroll();
+    startNewRankGame(rankState.isStatMode, true);
+  });
+  document.getElementById("rankShareBtn")?.addEventListener("click", () => {
+    const modeName = rankState.isStatMode ? `${statDef.label} Blind Rank ${rankState.size}` : `Blind Rank ${rankState.size}`;
+    const prefix = settings.dailyMode ? `Daily #${getDailyIssueNumber()} ` : "";
+    void shareScore(`HERO ROLL ${prefix}🏆 ${modeName}: ${accuracy}% Accuracy!`);
+  });
+}
+
+// =========================================================================
+// MODE 5: SQUAD 5 (BIGGER CARDS + NAMES BELOW + 2P + SHARE)
+// =========================================================================
+const SQUAD_ROLES: Array<{ label: string; stat: StatKey; icon: string }> = [
+  { label: "LEADER", stat: "INTELLIGENCE", icon: "🧠" },
+  { label: "MUSCLE", stat: "STRENGTH", icon: "💪" },
+  { label: "SPEEDSTER", stat: "SPEED", icon: "⚡" },
+  { label: "MYSTIC", stat: "MAGIC", icon: "✨" },
+  { label: "WILD CARD", stat: "POWER", icon: "🔥" },
+];
+
+interface SquadGameState {
+  mySquad: (Character | null)[];
+  rivalSquad: Character[];
+  deck: Character[];
+  current: Character;
+  rerollsLeft: number;
+  spinning: boolean;
+  complete: boolean;
+  justSlammedIdx: number;
+}
+
+function createFreshSquadState(): SquadGameState {
+  const rng = getRoundRng("squad");
+  const deck = drawDeck(settings.selectedUniverses, 20, settings.balancedMix, rng);
+  const rivalSquad = deck.splice(0, 5);
+  const current = deck.pop()!;
+  rivalSquad.forEach((c) => unlockCard(c));
+  unlockCard(current);
+  return {
+    mySquad: Array(5).fill(null),
+    rivalSquad,
+    deck,
+    current,
+    rerollsLeft: 1,
+    spinning: false,
+    complete: false,
+    justSlammedIdx: -1,
+  };
+}
+
+let squadState: SquadGameState = createFreshSquadState();
+
+function startNewSquadGame(animate = true): void {
+  stopAllTimers();
+  squadState = createFreshSquadState();
+  if (animate) {
+    squadState.spinning = true;
+    render();
+    runCardSpin("squad-draw-img", "squad-draw-name", "squad-draw-uni", "squad-draw-frame", squadState.current, () => {
+      squadState.spinning = false;
+      render();
+    });
+  } else {
+    render();
+  }
+}
+
+function lockSquadRole(idx: number): void {
+  if (squadState.spinning || squadState.complete || squadState.mySquad[idx]) return;
+  squadState.mySquad[idx] = squadState.current;
+  squadState.justSlammedIdx = idx;
+  sound.lock(false);
+  fx.boostSpeed(0.09);
+
+  if (squadState.mySquad.every(Boolean)) {
+    squadState.complete = true;
+    let wins = 0;
+    SQUAD_ROLES.forEach((r, i) => {
+      if (squadState.mySquad[i]!.stats[r.stat] >= squadState.rivalSquad[i].stats[r.stat]) wins++;
+    });
+    if (wins >= 3) {
+      sound.victory();
+      fx.confetti();
+      showFlashBanner(`🔥 SQUAD WINS ${wins}-${5 - wins}!`);
+    } else {
+      sound.defeat();
+      fx.shake(true);
+    }
+    handleTwoPlayerCompletion(wins, `${wins}/5 roles won`);
+    render();
+  } else {
+    const next = squadState.deck.pop()!;
+    unlockCard(next);
+    squadState.current = next;
+    squadState.spinning = true;
+    render();
+    window.setTimeout(() => {
+      if (activeMode !== "squad") return;
+      runCardSpin("squad-draw-img", "squad-draw-name", "squad-draw-uni", "squad-draw-frame", next, () => {
+        squadState.spinning = false;
+        squadState.justSlammedIdx = -1;
+        render();
+      });
+    }, 80);
+  }
 }
 
 function renderSquadMode(): void {
-  const filledCount = squadState.mySquad.filter(Boolean).length;
+  if (renderTwoPHandoffIfNeeded(() => startNewSquadGame(true))) return;
+
   let myWins = 0;
   let foeWins = 0;
+  if (squadState.complete) {
+    SQUAD_ROLES.forEach((r, i) => {
+      if (squadState.mySquad[i]!.stats[r.stat] >= squadState.rivalSquad[i].stats[r.stat]) myWins++;
+      else foeWins++;
+    });
+  }
 
-  const colsHTML = SQUAD_ROLES.map((role, idx) => {
+  const rolesHTML = SQUAD_ROLES.map((role, idx) => {
     const mine = squadState.mySquad[idx];
-    const rival = squadState.rivalSquad[idx];
-    const revealed = idx < squadState.revealedCount;
-    const myScore = mine ? role.scoreOf(mine) : 0;
-    const rivalScore = role.scoreOf(rival);
-    let outcomeCls = "";
-    if (revealed && mine) {
-      if (myScore >= rivalScore) {
-        myWins++;
-        outcomeCls = "win";
-      } else {
-        foeWins++;
-        outcomeCls = "lose";
-      }
-    }
+    const foe = squadState.rivalSquad[idx];
     const slam = squadState.justSlammedIdx === idx ? "slam" : "";
+    const myVal = mine ? mine.stats[role.stat] : 0;
+    const foeVal = foe.stats[role.stat];
+    const winCls = squadState.complete ? (myVal >= foeVal ? "win" : "lose") : "";
+
     return `
       <div class="squad-col">
-        <span class="role-header">${role.icon} ${role.label}</span>
-        <button type="button" class="squad-card-btn ${mine ? "filled" : "open"} ${outcomeCls} ${slam}" data-squad-slot="${idx}" ${mine || squadState.spinning || squadState.clashing || squadState.complete ? "disabled" : ""}>
-          ${mine ? `
-            <img src="${mine.portrait}" alt="${mine.name}" />
-            <span class="slot-score ${myScore >= 36 ? "crit" : ""}">${myScore}</span>
-            <span class="slot-name">${mine.name}</span>` : `<span class="slot-plus">+</span>`}
+        <div class="squad-role-label">${role.icon} ${role.label}</div>
+        <button
+          type="button"
+          class="squad-slot ${mine ? "filled" : "open"} ${winCls} ${slam}"
+          data-squad-slot="${idx}"
+          ${mine || squadState.spinning || squadState.complete ? "disabled" : ""}
+        >
+          ${
+            mine
+              ? `<div class="slot-art${mine.universe === "POKEMON" ? " poke-bg" : ""}">
+                  ${portraitImgHTML(mine)}
+                  <span class="slot-score">${myVal}</span>
+                </div>
+                <div class="slot-footer-name">${escapeHTML(mine.name)}</div>`
+              : `<span class="slot-plus">+</span><span class="slot-empty-lbl">${role.stat.slice(0, 3)}</span>`
+          }
         </button>
-        ${revealed ? `
-          <span class="vs-chip ${outcomeCls}">${outcomeCls === "win" ? "WIN!" : "LOSS"}</span>
-          <div class="rival-mini-card">
-            <img src="${rival.portrait}" alt="${rival.name}" />
-            <div class="rival-mini-meta">
-              <strong>${rival.name}</strong>
-              <span>${rivalScore} PTS</span>
-            </div>
-          </div>` : ""}
+        ${
+          squadState.complete
+            ? `<div class="squad-rival-mini">
+                <div class="rival-mini-img">${portraitImgHTML(foe)}</div>
+                <span class="rival-mini-name">${escapeHTML(foe.name)}</span>
+                <strong class="rival-mini-val">${foeVal}</strong>
+              </div>`
+            : ""
+        }
       </div>`;
   }).join("");
 
-  let topHTML = "";
-  if (squadState.complete) {
-    const won = myWins >= 3;
-    topHTML = `
-      <div class="outcome-banner">
-        <div class="outcome-word ${won ? "" : "defeat"}">${won ? "SQUAD VICTORY!" : "OUTCLASSED!"}</div>
-        <div class="outcome-sub">YOUR SQUAD ${myWins} – ${foeWins} RIVAL SQUAD</div>
-        <button type="button" id="squadPlayAgain" class="comic-cta">↻ DRAFT NEW SQUAD!</button>
-      </div>`;
-  } else if (squadState.clashing) {
-    topHTML = `<div class="outcome-banner"><div class="outcome-word" style="font-size:clamp(2rem,5.5dvh,3rem)">SQUAD CLASH! ${myWins} – ${foeWins}</div></div>`;
-  } else {
-    topHTML = `
-      <div class="draw-zone">
-        <div class="draw-row">
-          <button type="button" id="squadRerollBtn" class="reroll-btn" ${squadState.rerollsLeft <= 0 || squadState.spinning ? "disabled" : ""}>
-            <span class="r-main">🎲 REROLL</span>
-            <span class="r-sub">${squadState.rerollsLeft} LEFT</span>
-          </button>
-          <div id="squad-draw-frame" class="draw-card-frame ${squadState.spinning ? "spinning" : ""}">
-            <img id="squad-draw-img" src="${squadState.current.portrait}" alt="${squadState.current.name}" />
-            ${uniBadgeHTML(squadState.current, "squad-draw-uni")}
-            <div id="squad-draw-name" class="card-nameplate">${squadState.current.name}</div>
-          </div>
-        </div>
-        <div class="action-ribbon">ASSIGN TO A SQUAD ROLE! (${filledCount}/5)</div>
-      </div>`;
-  }
-
   stageMount.innerHTML = `
-    <section class="squad-game" aria-label="Build a 5-Role Squad">
-      ${topHTML}
-      <div class="squad-roles-row">${colsHTML}</div>
+    <section class="squad-game" aria-label="Squad 5">
+      <div class="squad-top-dock">
+        ${
+          squadState.complete
+            ? `<div class="outcome-banner">
+                <div class="outcome-word ${myWins >= 3 ? "" : "defeat"}">${myWins >= 3 ? `🔥 VICTORY ${myWins}-${foeWins}!` : `💀 RIVAL WINS ${foeWins}-${myWins}!`}</div>
+                ${renderTwoPResultPill()}
+                <div class="extra-btn-row">
+                  <button type="button" id="squadShareBtn" class="comic-cta secondary">📋 COPY</button>
+                  <button type="button" id="squadPlayAgain" class="comic-cta">↻ DRAFT AGAIN</button>
+                </div>
+              </div>`
+            : `<div class="draw-dock-row">
+                ${heroCardHTML(squadState.current, {
+                  size: "lg",
+                  isHolo: isHoloCard(squadState.current.id),
+                  spinning: squadState.spinning,
+                  frameId: "squad-draw-frame",
+                  imgId: "squad-draw-img",
+                  nameId: "squad-draw-name",
+                  uniId: "squad-draw-uni",
+                })}
+                <div class="draw-dock-controls">
+                  <div class="action-ribbon compact-ribbon">DRAFT YOUR 5-ROLE DREAM SQUAD!</div>
+                  <button type="button" id="squadRerollBtn" class="comic-btn-sm primary" ${squadState.rerollsLeft <= 0 || squadState.spinning ? "disabled" : ""}>
+                    🎲 REROLL (${squadState.rerollsLeft})
+                  </button>
+                </div>
+              </div>`
+        }
+      </div>
+      <div class="squad-roles-row">${rolesHTML}</div>
     </section>
   `;
 
-  document.querySelectorAll<HTMLButtonElement>("[data-squad-slot]").forEach((btn) =>
-    btn.addEventListener("click", () => placeSquadRole(Number(btn.dataset.squadSlot)))
+  stageMount.querySelectorAll<HTMLButtonElement>("[data-squad-slot]").forEach((btn) =>
+    btn.addEventListener("click", () => lockSquadRole(Number(btn.dataset.squadSlot)))
   );
-  document.getElementById("squadRerollBtn")?.addEventListener("click", rerollSquadCard);
-  document.getElementById("squadPlayAgain")?.addEventListener("click", () => startNewSquadGame(true));
+  document.getElementById("squadRerollBtn")?.addEventListener("click", () => {
+    if (squadState.rerollsLeft <= 0 || squadState.spinning) return;
+    squadState.rerollsLeft--;
+    const next = squadState.deck.pop()!;
+    unlockCard(next);
+    squadState.current = next;
+    squadState.spinning = true;
+    sound.reroll();
+    render();
+    runCardSpin("squad-draw-img", "squad-draw-name", "squad-draw-uni", "squad-draw-frame", next, () => {
+      squadState.spinning = false;
+      render();
+    });
+  });
+  document.getElementById("squadPlayAgain")?.addEventListener("click", () => {
+    initTwoPForCurrentMode();
+    sound.reroll();
+    startNewSquadGame(true);
+  });
+  document.getElementById("squadShareBtn")?.addEventListener("click", () => {
+    void shareScore(`HERO ROLL 🔥 Squad 5: ${myWins >= 3 ? "VICTORY" : "DEFEAT"} (${myWins}-${foeWins})!`);
+  });
+}
+
+// =========================================================================
+// MODE 6: SURVIVAL GAUNTLET (BIGGER CARDS + BOSS EVERY 5TH ROUND!)
+// =========================================================================
+interface GauntletState {
+  you: Character;
+  foe: Character;
+  stat: StatKey;
+  streak: number;
+  swapsLeft: number;
+  resolved: boolean;
+  wonRound: boolean;
+  isBossRound: boolean;
+}
+
+function createFreshGauntletState(): GauntletState {
+  const deck = drawDeck(settings.selectedUniverses, 10, settings.balancedMix, Math.random);
+  const you = deck[0];
+  const foe = deck[1];
+  unlockCard(you);
+  unlockCard(foe);
+  return {
+    you,
+    foe,
+    stat: STATS[Math.floor(Math.random() * STATS.length)].key,
+    streak: 0,
+    swapsLeft: 1,
+    resolved: false,
+    wonRound: false,
+    isBossRound: false,
+  };
+}
+
+let gauntletState: GauntletState = createFreshGauntletState();
+
+function startFreshGauntlet(): void {
+  stopAllTimers();
+  gauntletState = createFreshGauntletState();
+  render();
+}
+
+function nextGauntletOpponent(): void {
+  const isBoss = (gauntletState.streak + 1) % 5 === 0;
+  const deck = drawDeck(settings.selectedUniverses, 20, settings.balancedMix, Math.random, new Set([gauntletState.you.id]));
+  const foe = isBoss
+    ? [...deck].sort((a, b) => b.overall - a.overall)[0]
+    : deck[0];
+  unlockCard(foe);
+  gauntletState.foe = foe;
+  gauntletState.stat = STATS[Math.floor(Math.random() * STATS.length)].key;
+  gauntletState.resolved = false;
+  gauntletState.isBossRound = isBoss;
+  if (isBoss) showFlashBanner("⚠️ BOSS ROUND (+2 STREAK)!");
+  render();
+}
+
+function fightGauntlet(): void {
+  if (gauntletState.resolved) return;
+  const yv = gauntletState.you.stats[gauntletState.stat];
+  const fv = gauntletState.foe.stats[gauntletState.stat];
+  gauntletState.resolved = true;
+  gauntletState.wonRound = yv >= fv;
+
+  if (gauntletState.wonRound) {
+    gauntletState.streak += gauntletState.isBossRound ? 2 : 1;
+    if (gauntletState.streak > records.gauntletBest) {
+      records.gauntletBest = gauntletState.streak;
+      saveRecords(records);
+    }
+    if (gauntletState.streak % 3 === 0) {
+      gauntletState.swapsLeft++;
+      showToast("⚡ 3-WIN BONUS: +1 SWAP EARNED!");
+    }
+    sound.lock(true);
+    fx.confetti();
+    fx.popWord(window.innerWidth * 0.5, window.innerHeight * 0.36, "💥 KO!", "#4ade80", `STREAK ${gauntletState.streak}`);
+  } else {
+    sound.defeat();
+    fx.shake(true);
+    fx.popWord(window.innerWidth * 0.5, window.innerHeight * 0.36, "💀 DEFEATED!", "#ef4444");
+  }
+  render();
 }
 
 function renderGauntletMode(): void {
-  const g = gauntletState;
-  const champCls = g.resolved ? (g.playerWon ? "winner" : "loser") : "";
-  const foeCls = g.resolved ? (g.playerWon ? "loser" : "winner") : "";
+  const stDef = STATS.find((x) => x.key === gauntletState.stat)!;
+  const yv = gauntletState.you.stats[gauntletState.stat];
+  const fv = gauntletState.foe.stats[gauntletState.stat];
 
   stageMount.innerHTML = `
-    <section class="gauntlet-game" aria-label="Survival Gauntlet">
-      <div class="gauntlet-top-bar">
-        <span class="streak-badge">🔥 STREAK: ${g.streak}</span>
-        <span class="arena-stat-banner">⚡ ${g.arena.label} ⚡</span>
-        <span class="streak-badge best">👑 BEST: ${g.bestStreak}</span>
+    <section class="extra-stage gauntlet-game" aria-label="Survival Gauntlet">
+      <div class="gauntlet-top">
+        <span class="streak-badge">🔥 STREAK: ${gauntletState.streak}</span>
+        <span class="streak-badge best">🏆 BEST: ${records.gauntletBest}</span>
       </div>
 
-      <div class="gauntlet-arena">
-        <div class="fighter-side">
+      <div class="arena-stat-banner ${gauntletState.isBossRound ? "boss-alert" : ""}">
+        ${gauntletState.isBossRound ? "⚠️ BOSS CLASH: " : "CLASH STAT: "}${stDef.label}
+      </div>
+
+      <div class="hilo-arena">
+        <div class="hilo-side">
           <span class="fighter-role-tag you">YOUR FIGHTER</span>
-          <div id="g-you-card" class="fighter-card ${g.spinning ? "spinning" : ""} ${champCls}">
-            <img id="g-you-img" src="${g.champion.portrait}" alt="${g.champion.name}" />
-            ${uniBadgeHTML(g.champion, "g-you-uni")}
-            <div id="g-you-name" class="card-nameplate">${g.champion.name}</div>
-          </div>
-          ${g.resolved ? `<span class="fighter-score-pill">${g.champScore}</span>` : ""}
+          ${heroCardHTML(gauntletState.you, {
+            size: "xl",
+            isHolo: isHoloCard(gauntletState.you.id),
+            extraClass: gauntletState.resolved ? (gauntletState.wonRound ? "winner-glow" : "loser-dim") : "",
+            topRightPill: gauntletState.resolved ? `${stDef.short} ${yv}` : "",
+          })}
         </div>
 
         <div class="gauntlet-vs">VS</div>
 
-        <div class="fighter-side">
-          <span class="fighter-role-tag foe">CHALLENGER</span>
-          <div id="g-foe-card" class="fighter-card ${g.spinning ? "spinning" : ""} ${foeCls}">
-            <img id="g-foe-img" src="${g.challenger.portrait}" alt="${g.challenger.name}" />
-            ${uniBadgeHTML(g.challenger, "g-foe-uni")}
-            <div id="g-foe-name" class="card-nameplate">${g.challenger.name}</div>
-          </div>
-          ${g.resolved ? `<span class="fighter-score-pill">${g.foeScore}</span>` : ""}
+        <div class="hilo-side">
+          <span class="fighter-role-tag foe">${gauntletState.isBossRound ? "⚠️ BOSS" : "CHALLENGER"}</span>
+          ${heroCardHTML(gauntletState.foe, {
+            size: "xl",
+            isHolo: isHoloCard(gauntletState.foe.id),
+            extraClass: gauntletState.resolved ? (!gauntletState.wonRound ? "winner-glow" : "loser-dim") : "",
+            topRightPill: gauntletState.resolved ? `${stDef.short} ${fv}` : "",
+          })}
         </div>
       </div>
 
       <div class="gauntlet-actions">
-        ${g.resolved ? `
-          <button type="button" id="gNextBtn" class="comic-cta ${g.playerWon ? "" : "danger"}">
-            ${g.playerWon ? "⚡ NEXT CHALLENGER!" : "↻ NEW GAUNTLET RUN!"}
-          </button>` : `
-          <button type="button" id="gFightBtn" class="comic-cta danger" ${g.spinning ? "disabled" : ""}>
-            ⚔️ FIGHT!
-          </button>
-          <button type="button" id="gSwapBtn" class="comic-cta secondary" ${g.swapsLeft <= 0 || g.spinning ? "disabled" : ""}>
-            🔄 SWAP FIGHTER (${g.swapsLeft} LEFT)
-          </button>`}
+        ${
+          !gauntletState.resolved
+            ? `<button type="button" id="gauntletFightBtn" class="comic-cta">⚔️ CLASH NOW!</button>
+               <button type="button" id="gauntletSwapBtn" class="comic-cta secondary" ${gauntletState.swapsLeft <= 0 ? "disabled" : ""}>
+                 🔄 SWAP FIGHTER (${gauntletState.swapsLeft})
+               </button>`
+            : gauntletState.wonRound
+            ? `<button type="button" id="gauntletNextBtn" class="comic-cta">▶ NEXT CHALLENGER</button>`
+            : `<button type="button" id="gauntletShareBtn" class="comic-cta secondary">📋 COPY STREAK (${gauntletState.streak})</button>
+               <button type="button" id="gauntletResetBtn" class="comic-cta">↻ NEW GAUNTLET</button>`
+        }
       </div>
     </section>
   `;
 
-  document.getElementById("gFightBtn")?.addEventListener("click", fightGauntletRound);
-  document.getElementById("gSwapBtn")?.addEventListener("click", swapGauntletChampion);
-  document.getElementById("gNextBtn")?.addEventListener("click", nextGauntletChallenger);
+  document.getElementById("gauntletFightBtn")?.addEventListener("click", fightGauntlet);
+  document.getElementById("gauntletSwapBtn")?.addEventListener("click", () => {
+    if (gauntletState.swapsLeft <= 0 || gauntletState.resolved) return;
+    gauntletState.swapsLeft--;
+    const fresh = drawDeck(settings.selectedUniverses, 4, settings.balancedMix, Math.random, new Set([gauntletState.you.id, gauntletState.foe.id]));
+    gauntletState.you = fresh[0] ?? ROSTER[0];
+    unlockCard(gauntletState.you);
+    sound.reroll();
+    render();
+  });
+  document.getElementById("gauntletNextBtn")?.addEventListener("click", () => {
+    sound.click();
+    nextGauntletOpponent();
+  });
+  document.getElementById("gauntletResetBtn")?.addEventListener("click", () => {
+    sound.reroll();
+    startFreshGauntlet();
+  });
+  document.getElementById("gauntletShareBtn")?.addEventListener("click", () => {
+    void shareScore(`HERO ROLL ⚔️ Survival Gauntlet Streak: ${gauntletState.streak} (Best: ${records.gauntletBest})!`);
+  });
 }
 
+// =========================================================================
+// 2-PLAYER PASS & PLAY HELPERS
+// =========================================================================
+function handleTwoPlayerCompletion(score: number, label: string): void {
+  if (!settings.twoPlayerMode || !twoP) return;
+  if (twoP.turn === 1) {
+    twoP.p1Score = score;
+    twoP.p1Label = label;
+    twoP.turn = 2;
+    twoP.handoff = true;
+    renderHeaderBars();
+  } else {
+    twoP.p2Score = score;
+    twoP.p2Label = label;
+  }
+}
+
+function renderTwoPHandoffIfNeeded(onStartP2: () => void): boolean {
+  if (!settings.twoPlayerMode || !twoP || !twoP.handoff) return false;
+  stageMount.innerHTML = `
+    <section class="twop-handoff-stage" aria-label="Pass device to Player 2">
+      <div class="twop-card">
+        <div class="twop-kicker">👥 2-PLAYER PASS &amp; PLAY</div>
+        <h2 class="twop-title">PLAYER 1 LOCKED IN!</h2>
+        <div class="twop-score-pill">PLAYER 1 RESULT: ${escapeHTML(twoP.p1Label)}</div>
+        <p class="twop-sub">Hand the phone/screen to <strong>PLAYER 2</strong> — they'll play the exact same seeded run!</p>
+        <button type="button" id="startP2Btn" class="comic-cta">▶ START PLAYER 2 TURN!</button>
+      </div>
+    </section>
+  `;
+  document.getElementById("startP2Btn")?.addEventListener("click", () => {
+    if (twoP) twoP.handoff = false;
+    sound.click();
+    onStartP2();
+  });
+  return true;
+}
+
+function renderTwoPResultPill(): string {
+  if (!settings.twoPlayerMode || !twoP || twoP.p2Score === null) return "";
+  const winner =
+    twoP.p1Score > twoP.p2Score
+      ? "🏆 PLAYER 1 WINS!"
+      : twoP.p2Score > twoP.p1Score
+      ? "🏆 PLAYER 2 WINS!"
+      : "🤝 IT'S A TIE!";
+  return `<div class="twop-final-pill">${winner} (P1: ${twoP.p1Score} vs P2: ${twoP.p2Score})</div>`;
+}
+
+// =========================================================================
+// MAIN ROUTER & LIFECYCLE
+// =========================================================================
 function render(): void {
   if (activeMode === "stat") renderStatMode();
   else if (activeMode === "kp") renderKPMode();
-  else if (activeMode === "rank") renderRankMode();
+  else if (activeMode === "rank" || activeMode === "statrank") renderRankMode();
   else if (activeMode === "squad") renderSquadMode();
-  else renderGauntletMode();
+  else if (activeMode === "gauntlet") renderGauntletMode();
+  else if (activeMode === "budget") extraModes.startBudget(false);
+  else if (activeMode === "bracket") extraModes.startBracket(false);
+  else if (activeMode === "hilo") extraModes.startHiLo(false);
+  else if (activeMode === "crew") extraModes.startCrew(false);
+  else if (activeMode === "fraud") extraModes.startFraud(false);
 }
 
-/* =========================================================
-   NAVIGATION, UNIVERSE SWITCHING, SFX & SHORTCUTS
-========================================================= */
+function restartActiveMode(forceNew: boolean): void {
+  stopAllTimers();
+  if (forceNew) extraModes.resetAll();
+  if (activeMode === "stat") startNewStatGame(false);
+  else if (activeMode === "kp") startNewKPGame(kpState.subMode);
+  else if (activeMode === "rank") startNewRankGame(false, false);
+  else if (activeMode === "statrank") startNewRankGame(true, false);
+  else if (activeMode === "squad") startNewSquadGame(false);
+  else if (activeMode === "gauntlet") startFreshGauntlet();
+  else if (activeMode === "budget") extraModes.startBudget(forceNew);
+  else if (activeMode === "bracket") extraModes.startBracket(forceNew);
+  else if (activeMode === "hilo") extraModes.startHiLo(forceNew);
+  else if (activeMode === "crew") extraModes.startCrew(forceNew);
+  else if (activeMode === "fraud") extraModes.startFraud(forceNew);
+}
+
 function switchMode(mode: GameMode): void {
   if (activeMode === mode) return;
+  stopAllTimers();
   activeMode = mode;
-  clearAllTimers();
+  sound.click();
+  fx.boostSpeed(0.08);
+  initTwoPForCurrentMode();
+  renderHeaderBars();
 
-  modeTabs.forEach((tab) => {
-    const selected = tab.dataset.mode === mode;
-    tab.setAttribute("aria-selected", String(selected));
-    tab.tabIndex = selected ? 0 : -1;
-    if (selected) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
-  });
-
-  sound.tick(1.25);
-  fx.boostSpeed(0.07);
-  render();
-
-  if (mode === "kp" && !kpState.complete && kpState.subMode === "roulette") {
-    startKPRouletteLoop();
+  if (mode === "rank") startNewRankGame(false, false);
+  else if (mode === "statrank") startNewRankGame(true, false);
+  else if (mode === "kp") {
+    render();
+    if (!kpState.complete && !kpState.clashing && kpState.subMode === "roulette") startKPRouletteLoop();
+  } else {
+    render();
   }
 }
 
-function switchUniverse(uni: UniverseFilter): void {
-  if (activeUniverse === uni) return;
-  activeUniverse = uni;
-  uniPills.forEach((pill) => {
-    pill.setAttribute("aria-pressed", String(pill.dataset.universe === uni));
-  });
-  sound.reroll();
-  fx.boostSpeed(0.09);
-  const label = uni === "ALL" ? "ALL 300 (MARVEL + DC + ANIME)" : `${uni} (100 CHARACTERS)`;
-  showToast(`Roster: ${label}`);
-
-  // Reset every mode cleanly to the newly selected universe pool
-  statState = createFreshStatState();
-  kpState = createFreshKPState(kpState.subMode);
-  rankState = createFreshRankState();
-  squadState = createFreshSquadState();
-  gauntletState = createFreshGauntletState();
-
-  if (activeMode === "stat") startNewStatGame(true);
-  else if (activeMode === "kp") startNewKPGame(kpState.subMode);
-  else if (activeMode === "rank") startNewRankGame(true);
-  else if (activeMode === "squad") startNewSquadGame(true);
-  else startFreshGauntlet(true);
-}
-
-modeTabs.forEach((tab) => tab.addEventListener("click", () => switchMode(tab.dataset.mode as GameMode)));
-uniPills.forEach((pill) => pill.addEventListener("click", () => switchUniverse(pill.dataset.universe as UniverseFilter)));
-
-function syncSfxUI(): void {
-  const muted = sound.isMuted();
-  sfxToggleBtn.setAttribute("aria-pressed", String(!muted));
-  sfxIcon.textContent = muted ? "🔇" : "🔊";
-  sfxText.textContent = muted ? "MUTE" : "SFX";
-}
-
-sfxToggleBtn.addEventListener("click", () => {
-  sound.toggleMute();
-  syncSfxUI();
+// Top-bar triggers
+document.getElementById("settingsBtn")?.addEventListener("click", () => {
+  sound.click();
+  modals.openSettings();
 });
-syncSfxUI();
+document.getElementById("dexQuickBtn")?.addEventListener("click", () => {
+  sound.click();
+  modals.openDex();
+});
+document.getElementById("catPickerBtn")?.addEventListener("click", () => {
+  sound.click();
+  modals.openCategories();
+});
+document.getElementById("allModesBtn")?.addEventListener("click", () => {
+  sound.click();
+  modals.openModes();
+});
 
+// Keyboard shortcuts
 window.addEventListener("keydown", (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey) return;
-  const key = e.key.toLowerCase();
-  if (key === "m") {
-    sound.toggleMute();
-    syncSfxUI();
-    return;
-  }
-  if (key === "1") return switchMode("stat");
-  if (key === "2") return switchMode("kp");
-  if (key === "3") return switchMode("rank");
-  if (key === "4") return switchMode("squad");
-  if (key === "5") return switchMode("gauntlet");
-  if (key === "r") {
-    if (activeMode === "stat") rerollStatCard();
-    else if (activeMode === "rank") skipRankCard();
-    else if (activeMode === "squad") rerollSquadCard();
-    else if (activeMode === "gauntlet") swapGauntletChampion();
-    return;
-  }
-  if (e.code === "Space") {
-    e.preventDefault();
-    if (activeMode === "stat" && statState.complete) startNewStatGame(true);
-    else if (activeMode === "kp") {
-      if (kpState.complete) startNewKPGame(kpState.subMode);
-      else if (kpState.subMode === "roulette" && kpState.spinning) {
-        const idx = getNextOpenKPSlot();
-        if (idx !== -1) lockCurrentKPIntoSlot(idx);
-      }
-    } else if (activeMode === "rank" && rankState.complete) startNewRankGame(true);
-    else if (activeMode === "squad" && squadState.complete) startNewSquadGame(true);
-    else if (activeMode === "gauntlet") {
-      if (gauntletState.resolved) nextGauntletChallenger();
-      else fightGauntletRound();
-    }
+  if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
+  if (e.key.toLowerCase() === "m") {
+    settings.sfxEnabled = !settings.sfxEnabled;
+    sound.syncMute(settings.sfxEnabled);
+    saveSettings(settings);
+    showToast(settings.sfxEnabled ? "🔊 Sound FX ON" : "🔇 Sound FX MUTED");
   }
 });
 
-// Start initial round!
-fx.setAccent(statState.target.accent);
-startNewStatGame(true);
+// Initial Boot
+initTwoPForCurrentMode();
+renderHeaderBars();
+render();

@@ -1,46 +1,16 @@
-export type StatKey =
-  | "STRENGTH"
-  | "SPEED"
-  | "MAGIC"
-  | "COMBAT"
-  | "TECH"
-  | "INTELLIGENCE"
-  | "POWER";
+import {
+  ALL_UNIVERSES,
+  STATS,
+  type Alignment,
+  type Character,
+  type StatDef,
+  type StatKey,
+  type Universe,
+} from "./types";
+import { MOVIES_WWE_ROSTER } from "./data/moviesAndWwe";
+import { POKEMON_ROSTER } from "./data/pokemon";
 
-export type Universe = "MARVEL" | "DC" | "ANIME";
-export type UniverseFilter = "ALL" | Universe;
-
-export interface StatDef {
-  key: StatKey;
-  label: string;
-  short: string;
-  row: 1 | 2;
-  color: string;
-}
-
-export const STATS: StatDef[] = [
-  { key: "STRENGTH", label: "STRENGTH", short: "STR", row: 1, color: "#f59e0b" },
-  { key: "SPEED", label: "SPEED", short: "SPD", row: 1, color: "#38bdf8" },
-  { key: "MAGIC", label: "MAGIC", short: "MAG", row: 1, color: "#c084fc" },
-  { key: "COMBAT", label: "COMBAT", short: "CMB", row: 1, color: "#f97316" },
-  { key: "TECH", label: "TECH", short: "TEC", row: 2, color: "#22d3ee" },
-  { key: "INTELLIGENCE", label: "INTELLIGENCE", short: "INT", row: 2, color: "#4ade80" },
-  { key: "POWER", label: "POWER", short: "PWR", row: 2, color: "#f43f5e" },
-];
-
-export type Alignment = "HERO" | "VILLAIN" | "ANTI-HERO";
-
-export interface Character {
-  id: string;
-  name: string;
-  universe: Universe;
-  portrait: string;
-  alignment: Alignment;
-  accent: string;
-  threatLevel: number;
-  overall: number;
-  stats: Record<StatKey, number>;
-}
+export { ALL_UNIVERSES, STATS, type Alignment, type Character, type StatDef, type StatKey, type Universe };
 
 type RawChar = [
   id: string,
@@ -373,7 +343,7 @@ const RAW_ROSTER: RawChar[] = [
   ["rimuru", "RIMURU TEMPEST", "ANIME", "HERO", "#38bdf8", 123, 99, 18, 20, 20, 18, 15, 20, 20],
 ];
 
-export const ROSTER: Character[] = RAW_ROSTER.map(
+const CORE_300: Character[] = RAW_ROSTER.map(
   ([id, name, universe, alignment, accent, threatLevel, overall, STRENGTH, SPEED, MAGIC, COMBAT, TECH, INTELLIGENCE, POWER]) => ({
     id,
     name,
@@ -387,16 +357,102 @@ export const ROSTER: Character[] = RAW_ROSTER.map(
   })
 );
 
-export function getPool(filter: UniverseFilter): Character[] {
-  if (filter === "ALL") return ROSTER;
-  return ROSTER.filter((c) => c.universe === filter);
+export const ROSTER: Character[] = [...CORE_300, ...MOVIES_WWE_ROSTER, ...POKEMON_ROSTER];
+
+export const ROSTER_BY_ID: Map<string, Character> = new Map(ROSTER.map((c) => [c.id, c]));
+
+export const ROSTER_BY_UNIVERSE: Record<Universe, Character[]> = {
+  MARVEL: ROSTER.filter((c) => c.universe === "MARVEL"),
+  DC: ROSTER.filter((c) => c.universe === "DC"),
+  ANIME: ROSTER.filter((c) => c.universe === "ANIME"),
+  MOVIES: ROSTER.filter((c) => c.universe === "MOVIES"),
+  WWE: ROSTER.filter((c) => c.universe === "WWE"),
+  POKEMON: ROSTER.filter((c) => c.universe === "POKEMON"),
+};
+
+export const UNIVERSE_COUNTS: Record<Universe, number> = {
+  MARVEL: ROSTER_BY_UNIVERSE.MARVEL.length,
+  DC: ROSTER_BY_UNIVERSE.DC.length,
+  ANIME: ROSTER_BY_UNIVERSE.ANIME.length,
+  MOVIES: ROSTER_BY_UNIVERSE.MOVIES.length,
+  WWE: ROSTER_BY_UNIVERSE.WWE.length,
+  POKEMON: ROSTER_BY_UNIVERSE.POKEMON.length,
+};
+
+export type RngFn = () => number;
+
+/** Fast deterministic Mulberry32 PRNG seeded from any string (for Daily Challenge & 2P Pass-and-Play). */
+export function createRng(seedStr: string): RngFn {
+  let h = 1779033703 ^ seedStr.length;
+  for (let i = 0; i < seedStr.length; i++) {
+    h = Math.imul(h ^ seedStr.charCodeAt(i), 3432918353);
+    h = (h << 13) | (h >>> 19);
+  }
+  let a = (Math.imul(h ^ (h >>> 16), 2246822507) ^ Math.imul(h ^ (h >>> 13), 3266489909)) >>> 0;
+  return () => {
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-export function shuffle<T>(arr: readonly T[]): T[] {
+export function getPool(selected: readonly Universe[]): Character[] {
+  const active = selected.length > 0 ? selected : ALL_UNIVERSES;
+  if (active.length === ALL_UNIVERSES.length) return ROSTER;
+  const set = new Set<Universe>(active);
+  return ROSTER.filter((c) => set.has(c.universe));
+}
+
+export function shuffle<T>(arr: readonly T[], rng: RngFn = Math.random): T[] {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rng() * (i + 1));
     [copy[i], copy[j]] = [copy[j], copy[i]];
   }
   return copy;
 }
+
+/**
+ * Draws a shuffled deck of `count` unique characters from the selected universes.
+ * When `balancedMix` is true and 2+ categories are selected, gives each selected category
+ * an equal slice so Pokémon (1,025) doesn't drown out Marvel/DC/Anime/Movies/WWE!
+ */
+export function drawDeck(
+  selected: readonly Universe[],
+  count: number,
+  balancedMix: boolean,
+  rng: RngFn = Math.random,
+  excludeIds?: ReadonlySet<string>
+): Character[] {
+  const active = selected.length > 0 ? selected : ALL_UNIVERSES;
+  if (!balancedMix || active.length === 1) {
+    const base = getPool(active).filter((c) => !excludeIds?.has(c.id));
+    return shuffle(base, rng).slice(0, count);
+  }
+
+  // Shuffle each selected universe bucket independently, then round-robin draw
+  const buckets = shuffle(active, rng).map((u) =>
+    shuffle(
+      ROSTER_BY_UNIVERSE[u].filter((c) => !excludeIds?.has(c.id)),
+      rng
+    )
+  );
+  const picked: Character[] = [];
+  let cursor = 0;
+  while (picked.length < count) {
+    let addedAny = false;
+    for (let i = 0; i < buckets.length && picked.length < count; i++) {
+      const b = buckets[(i + cursor) % buckets.length];
+      if (b.length > 0) {
+        picked.push(b.pop()!);
+        addedAny = true;
+      }
+    }
+    cursor++;
+    if (!addedAny) break;
+  }
+  return shuffle(picked, rng);
+}
+

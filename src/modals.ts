@@ -1,0 +1,478 @@
+import { ROSTER, UNIVERSE_COUNTS } from "./roster";
+import { getDailyIssueNumber, type PlayerRecords } from "./storage";
+import {
+  ALL_UNIVERSES,
+  GAME_MODES,
+  STATS,
+  UNIVERSE_META,
+  type AppSettings,
+  type Character,
+  type Difficulty,
+  type GameMode,
+  type StatKey,
+  type Universe,
+} from "./types";
+import { attachDialogLightDismiss, escapeHTML, portraitImgHTML } from "./ui";
+
+export interface ModalCallbacks {
+  getSettings: () => AppSettings;
+  updateSettings: (patch: Partial<AppSettings>, resetRound?: boolean) => void;
+  getUnlocked: () => Set<string>;
+  getHolos: () => Set<string>;
+  getRecords: () => PlayerRecords;
+  resetProgress: () => void;
+  selectMode: (mode: GameMode) => void;
+  getActiveMode: () => GameMode;
+}
+
+export class ModalManager {
+  private settingsDialog: HTMLDialogElement;
+  private dexDialog: HTMLDialogElement;
+  private catDialog: HTMLDialogElement;
+  private modesDialog: HTMLDialogElement;
+  private cb: ModalCallbacks;
+
+  // Card Dex filter state
+  private dexSearch = "";
+  private dexUnis = new Set<Universe>(ALL_UNIVERSES);
+  private dexOnlyUnlocked = false;
+  private dexSort: "OVERALL" | StatKey | "NAME" = "OVERALL";
+  private dexFiltered: Character[] = [];
+  private dexShown = 0;
+  private readonly DEX_PAGE = 48;
+
+  constructor(cb: ModalCallbacks) {
+    this.cb = cb;
+    this.settingsDialog = document.getElementById("settings-dialog") as HTMLDialogElement;
+    this.dexDialog = document.getElementById("dex-dialog") as HTMLDialogElement;
+    this.catDialog = document.getElementById("cat-dialog") as HTMLDialogElement;
+    this.modesDialog = document.getElementById("modes-dialog") as HTMLDialogElement;
+
+    [this.settingsDialog, this.dexDialog, this.catDialog, this.modesDialog].forEach(attachDialogLightDismiss);
+  }
+
+  openSettings(): void {
+    this.renderSettings();
+    if (!this.settingsDialog.open) this.settingsDialog.showModal();
+  }
+
+  openDex(): void {
+    if (this.settingsDialog.open) this.settingsDialog.close();
+    this.renderDexShell();
+    this.applyDexFilter();
+    if (!this.dexDialog.open) this.dexDialog.showModal();
+  }
+
+  openCategories(): void {
+    this.renderCategories();
+    if (!this.catDialog.open) this.catDialog.showModal();
+  }
+
+  openModes(): void {
+    this.renderModes();
+    if (!this.modesDialog.open) this.modesDialog.showModal();
+  }
+
+  private renderSettings(): void {
+    const s = this.cb.getSettings();
+    const unlocked = this.cb.getUnlocked().size;
+    const holos = this.cb.getHolos().size;
+    const rec = this.cb.getRecords();
+    const issueNum = getDailyIssueNumber();
+
+    this.settingsDialog.innerHTML = `
+      <div class="modal-head">
+        <h2>⚙️ HERO ROLL SETTINGS</h2>
+        <button type="button" class="modal-close-btn" id="closeSettingsBtn" aria-label="Close settings">✕</button>
+      </div>
+      <div class="modal-body settings-body">
+        <button type="button" id="openDexFromSettings" class="dex-launch-btn">
+          <span class="dex-launch-left">
+            <strong>📚 VIEW ALL CARDS &amp; STATS</strong>
+            <small>Browse all ${ROSTER.length.toLocaleString()} cards · ${unlocked} unlocked · ✨ ${holos} holos</small>
+          </span>
+          <span class="dex-launch-arrow">→</span>
+        </button>
+
+        <div class="settings-section">
+          <div class="settings-label">GAMEPLAY MODIFIERS</div>
+          <div class="settings-grid">
+            <button type="button" class="set-toggle" data-toggle="dailyMode" aria-pressed="${s.dailyMode}">
+              <span>🔥 DAILY CHALLENGE (#${issueNum})<small>Same seeded spins for everyone today</small></span>
+              <span class="set-pill">${s.dailyMode ? "ON" : "OFF"}</span>
+            </button>
+            <button type="button" class="set-toggle" data-toggle="twoPlayerMode" aria-pressed="${s.twoPlayerMode}">
+              <span>👥 2-PLAYER PASS &amp; PLAY<small>P1 vs P2 on same device &amp; same cards</small></span>
+              <span class="set-pill">${s.twoPlayerMode ? "ON" : "OFF"}</span>
+            </button>
+            <button type="button" class="set-toggle" data-toggle="balancedMix" aria-pressed="${s.balancedMix}">
+              <span>⚖️ BALANCED CATEGORY MIX<small>Equal odds per selected category (stops Pokémon crowding)</small></span>
+              <span class="set-pill">${s.balancedMix ? "ON" : "OFF"}</span>
+            </button>
+            <button type="button" class="set-toggle" data-toggle="holoEnabled" aria-pressed="${s.holoEnabled}">
+              <span>✨ HOLO GOLD FOIL PULLS<small>Rare 1-in-20 golden comic sparkle cards</small></span>
+              <span class="set-pill">${s.holoEnabled ? "ON" : "OFF"}</span>
+            </button>
+            <button type="button" class="set-toggle" data-toggle="sfxEnabled" aria-pressed="${s.sfxEnabled}">
+              <span>🔊 COMIC SOUND FX<small>Retro arcade audio synth effects</small></span>
+              <span class="set-pill">${s.sfxEnabled ? "ON" : "OFF"}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-label">7-STAT ROLL DIFFICULTY</div>
+          <div class="diff-row">
+            ${(["NORMAL", "HARD", "NIGHTMARE"] as Difficulty[])
+              .map(
+                (d) => `<button type="button" class="diff-btn diff-${d.toLowerCase()}" data-diff="${d}" aria-pressed="${s.difficulty === d}">${d}</button>`
+              )
+              .join("")}
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-label">YOUR RECORDS</div>
+          <div class="records-strip">
+            <div class="rec-box"><span>UNLOCKED</span><strong>${unlocked}/${ROSTER.length}</strong></div>
+            <div class="rec-box"><span>GAUNTLET</span><strong>${rec.gauntletBest}</strong></div>
+            <div class="rec-box"><span>HI / LO</span><strong>${rec.hiloBest}</strong></div>
+            <div class="rec-box"><span>FRAUD</span><strong>${rec.fraudBest}</strong></div>
+          </div>
+        </div>
+
+        <div class="settings-footer-row">
+          <button type="button" id="openCatFromSettings" class="comic-btn-sm">🌐 EDIT CATEGORIES (${s.selectedUniverses.length}/6)</button>
+          <button type="button" id="resetProgressBtn" class="comic-btn-sm danger">🗑️ RESET RECORDS</button>
+        </div>
+      </div>
+    `;
+
+    this.settingsDialog.querySelector("#closeSettingsBtn")?.addEventListener("click", () => this.settingsDialog.close());
+    this.settingsDialog.querySelector("#openDexFromSettings")?.addEventListener("click", () => this.openDex());
+    this.settingsDialog.querySelector("#openCatFromSettings")?.addEventListener("click", () => {
+      this.settingsDialog.close();
+      this.openCategories();
+    });
+    this.settingsDialog.querySelectorAll<HTMLButtonElement>("[data-toggle]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const key = btn.dataset.toggle as keyof AppSettings;
+        const cur = this.cb.getSettings();
+        const nextVal = !cur[key];
+        const patch: Partial<AppSettings> = { [key]: nextVal };
+        // Daily and 2P are mutually exclusive for clarity
+        if (key === "dailyMode" && nextVal) patch.twoPlayerMode = false;
+        if (key === "twoPlayerMode" && nextVal) patch.dailyMode = false;
+        const shouldReset = key === "dailyMode" || key === "twoPlayerMode" || key === "balancedMix";
+        this.cb.updateSettings(patch, shouldReset);
+        this.renderSettings();
+      });
+    });
+    this.settingsDialog.querySelectorAll<HTMLButtonElement>("[data-diff]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.cb.updateSettings({ difficulty: btn.dataset.diff as Difficulty }, true);
+        this.renderSettings();
+      });
+    });
+    this.settingsDialog.querySelector("#resetProgressBtn")?.addEventListener("click", () => {
+      if (confirm("Reset all unlocked Card Dex progress and best streaks?")) {
+        this.cb.resetProgress();
+        this.renderSettings();
+      }
+    });
+  }
+
+  private renderCategories(): void {
+    const s = this.cb.getSettings();
+    const sel = new Set<Universe>(s.selectedUniverses);
+    const totalSelected = [...sel].reduce((sum, u) => sum + UNIVERSE_COUNTS[u], 0);
+    const allOn = sel.size === ALL_UNIVERSES.length;
+
+    this.catDialog.innerHTML = `
+      <div class="modal-head">
+        <h2>🌐 PICK CATEGORIES (MULTI-SELECT)</h2>
+        <button type="button" class="modal-close-btn" id="closeCatBtn" aria-label="Close categories">✕</button>
+      </div>
+      <div class="modal-body cat-body">
+        <p class="cat-hint">Tap any combo of categories! Currently active: <strong>${totalSelected.toLocaleString()} characters</strong> across <strong>${sel.size}</strong> ${sel.size === 1 ? "category" : "categories"}.</p>
+        <div class="cat-grid">
+          ${ALL_UNIVERSES.map((u) => {
+            const meta = UNIVERSE_META[u];
+            const active = sel.has(u);
+            return `
+              <button type="button" class="cat-tile ${active ? "active" : ""}" data-cat="${u}" aria-pressed="${active}" style="--cat-bg:${meta.bg};--cat-fg:${meta.color}">
+                <span class="cat-check">${active ? "✓" : "+"}</span>
+                <span class="cat-icon">${meta.icon}</span>
+                <strong class="cat-name">${meta.label}</strong>
+                <span class="cat-count">${UNIVERSE_COUNTS[u].toLocaleString()} CARDS</span>
+              </button>`;
+          }).join("")}
+        </div>
+        <div class="cat-actions">
+          <button type="button" id="catSelectAllBtn" class="comic-btn-sm">${allOn ? "ONLY MARVEL + DC + ANIME" : `SELECT ALL (${ROSTER.length.toLocaleString()})`}</button>
+          <button type="button" id="catDoneBtn" class="comic-btn-sm primary">✓ PLAY WITH SELECTED</button>
+        </div>
+      </div>
+    `;
+
+    this.catDialog.querySelector("#closeCatBtn")?.addEventListener("click", () => this.catDialog.close());
+    this.catDialog.querySelector("#catDoneBtn")?.addEventListener("click", () => this.catDialog.close());
+
+    this.catDialog.querySelector("#catSelectAllBtn")?.addEventListener("click", () => {
+      const next: Universe[] = allOn ? ["MARVEL", "DC", "ANIME"] : [...ALL_UNIVERSES];
+      this.cb.updateSettings({ selectedUniverses: next }, true);
+      this.renderCategories();
+    });
+
+    this.catDialog.querySelectorAll<HTMLButtonElement>("[data-cat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const u = btn.dataset.cat as Universe;
+        const cur = new Set(this.cb.getSettings().selectedUniverses);
+        if (cur.has(u)) {
+          if (cur.size === 1) return; // keep at least 1 category active
+          cur.delete(u);
+        } else {
+          cur.add(u);
+        }
+        this.cb.updateSettings({ selectedUniverses: ALL_UNIVERSES.filter((x) => cur.has(x)) }, true);
+        this.renderCategories();
+      });
+    });
+  }
+
+  private renderModes(): void {
+    const active = this.cb.getActiveMode();
+    this.modesDialog.innerHTML = `
+      <div class="modal-head">
+        <h2>🎮 ALL 11 GAME MODES</h2>
+        <button type="button" class="modal-close-btn" id="closeModesBtn" aria-label="Close modes">✕</button>
+      </div>
+      <div class="modal-body modes-sheet-body">
+        <div class="modes-sheet-grid">
+          ${GAME_MODES.map(
+            (m) => `
+            <button type="button" class="mode-sheet-card ${m.id === active ? "active" : ""}" data-pick-mode="${m.id}">
+              <div class="mode-sheet-top">
+                <span class="mode-sheet-icon">${m.icon}</span>
+                <strong>${m.label}</strong>
+                ${m.badge ? `<span class="mode-new-tag">${m.badge}</span>` : ""}
+              </div>
+              <span class="mode-sheet-desc">${m.desc}</span>
+            </button>`
+          ).join("")}
+        </div>
+      </div>
+    `;
+    this.modesDialog.querySelector("#closeModesBtn")?.addEventListener("click", () => this.modesDialog.close());
+    this.modesDialog.querySelectorAll<HTMLButtonElement>("[data-pick-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.pickMode as GameMode;
+        this.modesDialog.close();
+        this.cb.selectMode(mode);
+      });
+    });
+  }
+
+  private renderDexShell(): void {
+    const unlocked = this.cb.getUnlocked().size;
+    const holos = this.cb.getHolos().size;
+
+    this.dexDialog.innerHTML = `
+      <div class="modal-head dex-head">
+        <div>
+          <h2>📚 ALL CARDS &amp; STATS</h2>
+          <div class="dex-sub-stats">${ROSTER.length.toLocaleString()} TOTAL · ${unlocked} UNLOCKED · ✨ ${holos} HOLO</div>
+        </div>
+        <button type="button" class="modal-close-btn" id="closeDexBtn" aria-label="Close card viewer">✕</button>
+      </div>
+      <div class="dex-controls">
+        <div class="dex-search-row">
+          <input type="search" id="dexSearchInput" class="dex-search" placeholder="Search name (e.g. Goku, Pikachu, John Cena, Vader)..." value="${escapeHTML(this.dexSearch)}" autocomplete="off" />
+          <select id="dexSortSelect" class="dex-select" aria-label="Sort cards">
+            <option value="OVERALL" ${this.dexSort === "OVERALL" ? "selected" : ""}>SORT: OVERALL ↓</option>
+            ${STATS.map((st) => `<option value="${st.key}" ${this.dexSort === st.key ? "selected" : ""}>SORT: ${st.label} ↓</option>`).join("")}
+            <option value="NAME" ${this.dexSort === "NAME" ? "selected" : ""}>SORT: NAME A–Z</option>
+          </select>
+        </div>
+        <div class="dex-chip-row" id="dexChips">
+          <button type="button" class="dex-chip ${this.dexUnis.size === ALL_UNIVERSES.length ? "active" : ""}" data-dex-all="1">ALL (${ROSTER.length})</button>
+          ${ALL_UNIVERSES.map((u) => {
+            const m = UNIVERSE_META[u];
+            return `<button type="button" class="dex-chip ${this.dexUnis.has(u) ? "active" : ""}" data-dex-uni="${u}" style="--chip-bg:${m.bg};--chip-fg:${m.color}">${m.label} (${UNIVERSE_COUNTS[u]})</button>`;
+          }).join("")}
+          <button type="button" class="dex-chip ${this.dexOnlyUnlocked ? "active" : ""}" id="dexUnlockedToggle">🔓 UNLOCKED ONLY</button>
+        </div>
+        <div class="dex-count-line" id="dexCountLine"></div>
+      </div>
+      <div class="dex-scroll" id="dexScroll">
+        <div class="dex-grid" id="dexGrid"></div>
+        <div class="dex-more-wrap" id="dexMoreWrap">
+          <button type="button" id="dexLoadMoreBtn" class="comic-btn-sm primary">LOAD MORE CARDS</button>
+        </div>
+      </div>
+    `;
+
+    this.dexDialog.querySelector("#closeDexBtn")?.addEventListener("click", () => this.dexDialog.close());
+
+    const searchEl = this.dexDialog.querySelector<HTMLInputElement>("#dexSearchInput");
+    searchEl?.addEventListener("input", () => {
+      this.dexSearch = searchEl.value.trim();
+      this.applyDexFilter();
+    });
+
+    const sortEl = this.dexDialog.querySelector<HTMLSelectElement>("#dexSortSelect");
+    sortEl?.addEventListener("change", () => {
+      this.dexSort = sortEl.value as "OVERALL" | StatKey | "NAME";
+      this.applyDexFilter();
+    });
+
+    this.dexDialog.querySelector("[data-dex-all]")?.addEventListener("click", () => {
+      this.dexUnis = new Set(ALL_UNIVERSES);
+      this.syncDexChips();
+      this.applyDexFilter();
+    });
+
+    this.dexDialog.querySelectorAll<HTMLButtonElement>("[data-dex-uni]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const u = btn.dataset.dexUni as Universe;
+        if (this.dexUnis.size === ALL_UNIVERSES.length) {
+          this.dexUnis = new Set([u]);
+        } else if (this.dexUnis.has(u)) {
+          if (this.dexUnis.size > 1) this.dexUnis.delete(u);
+          else this.dexUnis = new Set(ALL_UNIVERSES);
+        } else {
+          this.dexUnis.add(u);
+        }
+        this.syncDexChips();
+        this.applyDexFilter();
+      });
+    });
+
+    this.dexDialog.querySelector("#dexUnlockedToggle")?.addEventListener("click", () => {
+      this.dexOnlyUnlocked = !this.dexOnlyUnlocked;
+      this.syncDexChips();
+      this.applyDexFilter();
+    });
+
+    this.dexDialog.querySelector("#dexLoadMoreBtn")?.addEventListener("click", () => this.appendDexBatch());
+
+    const scroller = this.dexDialog.querySelector<HTMLElement>("#dexScroll");
+    scroller?.addEventListener("scroll", () => {
+      if (this.dexShown < this.dexFiltered.length) {
+        if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 280) {
+          this.appendDexBatch();
+        }
+      }
+    });
+  }
+
+  private syncDexChips(): void {
+    const allBtn = this.dexDialog.querySelector("[data-dex-all]");
+    allBtn?.classList.toggle("active", this.dexUnis.size === ALL_UNIVERSES.length);
+    this.dexDialog.querySelectorAll<HTMLButtonElement>("[data-dex-uni]").forEach((b) => {
+      b.classList.toggle("active", this.dexUnis.has(b.dataset.dexUni as Universe));
+    });
+    this.dexDialog.querySelector("#dexUnlockedToggle")?.classList.toggle("active", this.dexOnlyUnlocked);
+  }
+
+  private applyDexFilter(): void {
+    const q = this.dexSearch.toLowerCase();
+    const unlocked = this.cb.getUnlocked();
+    const list = ROSTER.filter((c) => {
+      if (!this.dexUnis.has(c.universe)) return false;
+      if (this.dexOnlyUnlocked && !unlocked.has(c.id)) return false;
+      if (q && !c.name.toLowerCase().includes(q) && !c.universe.toLowerCase().includes(q) && !c.alignment.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+
+    const sort = this.dexSort;
+    list.sort((a, b) => {
+      if (sort === "NAME") return a.name.localeCompare(b.name);
+      if (sort === "OVERALL") return b.overall - a.overall || a.name.localeCompare(b.name);
+      return b.stats[sort] - a.stats[sort] || b.overall - a.overall;
+    });
+
+    this.dexFiltered = list;
+    this.dexShown = 0;
+
+    const countEl = this.dexDialog.querySelector("#dexCountLine");
+    if (countEl) countEl.textContent = `Showing ${list.length.toLocaleString()} matching cards`;
+
+    const grid = this.dexDialog.querySelector("#dexGrid");
+    if (grid) grid.innerHTML = "";
+
+    const scroller = this.dexDialog.querySelector<HTMLElement>("#dexScroll");
+    if (scroller) scroller.scrollTop = 0;
+
+    this.appendDexBatch();
+  }
+
+  private appendDexBatch(): void {
+    const grid = this.dexDialog.querySelector("#dexGrid");
+    const moreWrap = this.dexDialog.querySelector<HTMLElement>("#dexMoreWrap");
+    if (!grid) return;
+
+    const slice = this.dexFiltered.slice(this.dexShown, this.dexShown + this.DEX_PAGE);
+    if (slice.length === 0 && this.dexShown === 0) {
+      grid.innerHTML = `<div class="dex-empty">No cards match that filter. Try clearing the search!</div>`;
+      if (moreWrap) moreWrap.style.display = "none";
+      return;
+    }
+
+    const unlocked = this.cb.getUnlocked();
+    const holos = this.cb.getHolos();
+    const frag = document.createDocumentFragment();
+    const wrapper = document.createElement("div");
+
+    wrapper.innerHTML = slice
+      .map((c, idx) => {
+        const meta = UNIVERSE_META[c.universe];
+        const isUnl = unlocked.has(c.id);
+        const isHolo = holos.has(c.id);
+        const deferCls = this.dexShown + idx >= 12 ? " dex-deferred" : "";
+        return `
+          <article class="dex-card${isHolo ? " is-holo" : ""}${isUnl ? " is-unlocked" : ""}${deferCls}">
+            <div class="dex-card-top">
+              <div class="dex-art${c.universe === "POKEMON" ? " poke-bg" : ""}">
+                ${portraitImgHTML(c)}
+                <span class="dex-ovr">${c.overall}</span>
+                ${isHolo ? `<span class="dex-holo-badge">✨</span>` : ""}
+              </div>
+              <div class="dex-meta">
+                <div class="dex-name" title="${escapeHTML(c.name)}">${escapeHTML(c.name)}</div>
+                <div class="dex-tags">
+                  <span class="dex-uni" style="background:${meta.bg};color:${meta.color}">${meta.label}</span>
+                  <span class="dex-align">${c.alignment}</span>
+                  ${isUnl ? `<span class="dex-unl-dot" title="Pulled in-game">✓</span>` : ""}
+                </div>
+                <div class="dex-threat">THREAT ${c.threatLevel}</div>
+              </div>
+            </div>
+            <div class="dex-stats">
+              ${STATS.map(
+                (st) => `
+                <div class="dex-stat-cell">
+                  <span class="dex-st-lbl">${st.short}</span>
+                  <div class="dex-st-bar"><span style="inline-size:${c.stats[st.key] * 5}%;background:${st.color}"></span></div>
+                  <strong class="dex-st-val">${c.stats[st.key]}</strong>
+                </div>`
+              ).join("")}
+            </div>
+          </article>`;
+      })
+      .join("");
+
+    while (wrapper.firstChild) frag.appendChild(wrapper.firstChild);
+    grid.appendChild(frag);
+    this.dexShown += slice.length;
+
+    if (moreWrap) {
+      const rem = this.dexFiltered.length - this.dexShown;
+      moreWrap.style.display = rem > 0 ? "flex" : "none";
+      const btn = moreWrap.querySelector<HTMLButtonElement>("#dexLoadMoreBtn");
+      if (btn && rem > 0) btn.textContent = `LOAD MORE (${rem.toLocaleString()} LEFT)`;
+    }
+  }
+}

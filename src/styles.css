@@ -287,16 +287,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 0.28rem;
-  min-block-size: 38px;
-  padding: 0.24rem 0.78rem;
+  gap: 0.24rem;
+  min-block-size: 36px;
+  padding: 0.2rem 0.56rem;
   border: 2.5px solid var(--ink);
   border-radius: 7px;
   background: rgba(15, 23, 42, 0.92);
   color: #e2e8f0;
   font-family: var(--font-comic);
-  font-size: 0.95rem;
-  letter-spacing: 0.06em;
+  font-size: 0.9rem;
+  letter-spacing: 0.05em;
   box-shadow: 3px 3px 0 var(--ink);
   white-space: nowrap;
   transition: transform 0.12s ease, background-color 0.12s ease;
@@ -2095,7 +2095,8 @@ dialog::backdrop {
   overflow: hidden;
   transition: transform 0.12s ease, background-color 0.12s ease;
 }
-.budget-opt-btn:hover:not(:disabled) { transform: translateY(-2px); background: var(--yellow-hot); }
+.budget-opt-btn:not(.picked):hover:not(:disabled) { transform: translateY(-2px); background: var(--yellow-hot); }
+.budget-opt-btn.picked:hover:not(:disabled) { transform: translateY(-2px); background: #1e293b; }
 .budget-opt-btn.picked {
   background: #0f172a;
   color: #fff;

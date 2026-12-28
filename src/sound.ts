@@ -1,6 +1,7 @@
-// Procedural Web Audio API Comic Arcade Synthesizer (zero external files)
-class ComicSoundEngine {
+// Tactile Card-Game Foley Engine (filtered cardstock snaps, warm wood/sub thumps, soft bell harmonics — zero harsh sawtooth/square buzz)
+class TactileFoleyEngine {
   private ctx: AudioContext | null = null;
+  private noiseBuf: AudioBuffer | null = null;
   private muted = false;
 
   constructor() {
@@ -21,6 +22,15 @@ class ComicSoundEngine {
     if (this.ctx.state === "suspended") {
       this.ctx.resume().catch(() => {});
     }
+    if (!this.noiseBuf) {
+      const sr = this.ctx.sampleRate;
+      const buf = this.ctx.createBuffer(1, Math.floor(sr * 0.25), sr);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < ch.length; i++) {
+        ch[i] = (Math.random() * 2 - 1) * Math.exp(-i / (sr * 0.04));
+      }
+      this.noiseBuf = buf;
+    }
     return this.ctx;
   }
 
@@ -32,161 +42,173 @@ class ComicSoundEngine {
     this.muted = !this.muted;
     try {
       localStorage.setItem("hero-roll-muted", this.muted ? "1" : "0");
-    } catch {
-      // ignore storage errors
-    }
-    if (!this.muted) this.tick(1.3);
+    } catch { /* ignore */ }
+    if (!this.muted) this.tick(1.0);
     return this.muted;
   }
 
+  /** Crisp cardstock flick / subtle wooden click */
   tick(pitchScale = 1): void {
     const ctx = this.ensure();
-    if (!ctx) return;
+    if (!ctx || !this.noiseBuf) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "triangle";
-    osc.frequency.setValueAtTime(520 * pitchScale, now);
-    osc.frequency.exponentialRampToValueAtTime(190 * pitchScale, now + 0.04);
-    gain.gain.setValueAtTime(0.08, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.05);
+
+    // Bandpass-filtered paper snap (no synth beep!)
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.setValueAtTime(1600 * pitchScale, now);
+    bp.Q.setValueAtTime(2.6, now);
+
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.11, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+
+    src.connect(bp).connect(g).connect(ctx.destination);
+    src.start(now);
+    src.stop(now + 0.032);
   }
 
+  /** Card slap onto table: muted warm thump + papery snap + soft harmonic glint for high rolls */
   lockIn(powerRatio = 0.65): void {
     const ctx = this.ensure();
-    if (!ctx) return;
+    if (!ctx || !this.noiseBuf) return;
     const now = ctx.currentTime;
 
-    // Punchy low impact thump
-    const bass = ctx.createOscillator();
-    const bassGain = ctx.createGain();
-    bass.type = "sine";
-    bass.frequency.setValueAtTime(160, now);
-    bass.frequency.exponentialRampToValueAtTime(42, now + 0.16);
-    bassGain.gain.setValueAtTime(0.24, now);
-    bassGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-    bass.connect(bassGain).connect(ctx.destination);
-    bass.start(now);
-    bass.stop(now + 0.19);
+    // 1. Soft damped table thud (low-pass sine drop)
+    const thud = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(240, now);
+    const tg = ctx.createGain();
+    thud.type = "sine";
+    thud.frequency.setValueAtTime(115, now);
+    thud.frequency.exponentialRampToValueAtTime(44, now + 0.09);
+    tg.gain.setValueAtTime(0.22, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    thud.connect(lp).connect(tg).connect(ctx.destination);
+    thud.start(now);
+    thud.stop(now + 0.12);
 
-    // Comic snap chord scaled by score quality
-    const base = 320 + powerRatio * 340;
-    const freqs = powerRatio >= 0.8 ? [base, base * 1.25, base * 1.5] : [base, base * 1.2];
-    freqs.forEach((f, idx) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = powerRatio >= 0.8 ? "sawtooth" : "triangle";
-      osc.frequency.setValueAtTime(f, now + idx * 0.025);
-      g.gain.setValueAtTime(0.065, now + idx * 0.025);
-      g.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.025 + 0.16);
-      osc.connect(g).connect(ctx.destination);
-      osc.start(now + idx * 0.025);
-      osc.stop(now + idx * 0.025 + 0.18);
-    });
+    // 2. Cardstock slap transient
+    const snap = ctx.createBufferSource();
+    snap.buffer = this.noiseBuf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = "bandpass";
+    hp.frequency.setValueAtTime(2200, now);
+    hp.Q.setValueAtTime(1.4, now);
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.14, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.042);
+    snap.connect(hp).connect(sg).connect(ctx.destination);
+    snap.start(now);
+    snap.stop(now + 0.048);
+
+    // 3. Subtle warm crystalline bell only on big/crit pulls
+    if (powerRatio >= 0.85) {
+      [587.33, 880].forEach((freq, i) => {
+        const bell = ctx.createOscillator();
+        const bg = ctx.createGain();
+        bell.type = "sine";
+        bell.frequency.setValueAtTime(freq, now + i * 0.03);
+        bg.gain.setValueAtTime(0.055, now + i * 0.03);
+        bg.gain.exponentialRampToValueAtTime(0.0008, now + i * 0.03 + 0.24);
+        bell.connect(bg).connect(ctx.destination);
+        bell.start(now + i * 0.03);
+        bell.stop(now + i * 0.03 + 0.26);
+      });
+    }
   }
 
+  /** Fast 3-card riffle shuffle sound */
   reroll(): void {
     const ctx = this.ensure();
-    if (!ctx) return;
+    if (!ctx || !this.noiseBuf) return;
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sawtooth";
-    osc.frequency.setValueAtTime(220, now);
-    osc.frequency.exponentialRampToValueAtTime(880, now + 0.12);
-    osc.frequency.exponentialRampToValueAtTime(340, now + 0.24);
-    gain.gain.setValueAtTime(0.07, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.26);
+    for (let i = 0; i < 4; i++) {
+      const t = now + i * 0.034;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(1250 + i * 320, t);
+      bp.Q.setValueAtTime(2.0, t);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.09, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+      src.connect(bp).connect(g).connect(ctx.destination);
+      src.start(t);
+      src.stop(t + 0.035);
+    }
   }
 
+  /** Warm marimba-like wooden tally pluck */
   tallyStep(index: number): void {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const notes = [330, 392, 440, 494, 587, 659, 784, 880, 988, 1046];
-    const freq = notes[index % notes.length];
+    const scale = [329.63, 392.0, 440.0, 493.88, 587.33, 659.25, 783.99, 880.0];
+    const freq = scale[index % scale.length];
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
-    osc.type = "triangle";
+    osc.type = "sine";
     osc.frequency.setValueAtTime(freq, now);
-    g.gain.setValueAtTime(0.11, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    g.gain.setValueAtTime(0.08, now);
+    g.gain.exponentialRampToValueAtTime(0.0008, now + 0.13);
     osc.connect(g).connect(ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.15);
+    osc.stop(now + 0.14);
   }
 
-  switchSides(): void {
-    const ctx = this.ensure();
-    if (!ctx) return;
-    const now = ctx.currentTime;
-    [392, 523.25, 659.25].forEach((f, i) => {
-      const osc = ctx.createOscillator();
-      const g = ctx.createGain();
-      osc.type = "square";
-      osc.frequency.setValueAtTime(f, now + i * 0.055);
-      g.gain.setValueAtTime(0.06, now + i * 0.055);
-      g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.055 + 0.18);
-      osc.connect(g).connect(ctx.destination);
-      osc.start(now + i * 0.055);
-      osc.stop(now + i * 0.055 + 0.19);
-    });
-  }
-
+  /** Warm clean Rhodes-style major 9th swell (understated, classy win chime) */
   victory(): void {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const fanfare = [
-      { f: 523.25, t: 0, d: 0.14 },
-      { f: 659.25, t: 0.1, d: 0.14 },
-      { f: 783.99, t: 0.2, d: 0.16 },
-      { f: 1046.5, t: 0.32, d: 0.48 },
-      { f: 783.99, t: 0.32, d: 0.45 },
-      { f: 523.25, t: 0.32, d: 0.45 },
-    ];
-    fanfare.forEach(({ f, t, d }) => {
+    const chord = [261.63, 329.63, 392.0, 493.88, 587.33];
+    chord.forEach((freq, i) => {
+      const t = now + i * 0.055;
       const osc = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(1400, t);
       const g = ctx.createGain();
-      osc.type = "sawtooth";
-      osc.frequency.setValueAtTime(f, now + t);
-      g.gain.setValueAtTime(0.07, now + t);
-      g.gain.exponentialRampToValueAtTime(0.001, now + t + d);
-      osc.connect(g).connect(ctx.destination);
-      osc.start(now + t);
-      osc.stop(now + t + d + 0.02);
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.linearRampToValueAtTime(0.055, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.42);
+      osc.connect(lp).connect(g).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.44);
     });
   }
 
+  /** Short muted low two-note thump (clean loss feedback, zero harsh buzz) */
   defeat(): void {
     const ctx = this.ensure();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const notes = [
-      { f: 293.66, t: 0, d: 0.2 },
-      { f: 261.63, t: 0.16, d: 0.22 },
-      { f: 220.0, t: 0.34, d: 0.45 },
-      { f: 146.83, t: 0.34, d: 0.5 },
-    ];
-    notes.forEach(({ f, t, d }) => {
+    [
+      { f: 196.0, t: 0, d: 0.16 },
+      { f: 146.83, t: 0.13, d: 0.28 },
+    ].forEach(({ f, t, d }) => {
       const osc = ctx.createOscillator();
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.setValueAtTime(380, now + t);
       const g = ctx.createGain();
-      osc.type = "sawtooth";
+      osc.type = "sine";
       osc.frequency.setValueAtTime(f, now + t);
-      osc.frequency.linearRampToValueAtTime(f * 0.92, now + t + d);
-      g.gain.setValueAtTime(0.08, now + t);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.94, now + t + d);
+      g.gain.setValueAtTime(0.11, now + t);
       g.gain.exponentialRampToValueAtTime(0.001, now + t + d);
-      osc.connect(g).connect(ctx.destination);
+      osc.connect(lp).connect(g).connect(ctx.destination);
       osc.start(now + t);
       osc.stop(now + t + d + 0.02);
     });
   }
 }
 
-export const sound = new ComicSoundEngine();
+export const sound = new TactileFoleyEngine();

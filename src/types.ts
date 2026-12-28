@@ -68,11 +68,7 @@ export type GameMode =
   | "kp"
   | "rank"
   | "statrank"
-  | "squad"
-  | "gauntlet"
   | "budget"
-  | "bracket"
-  | "hilo"
   | "crew"
   | "fraud";
 
@@ -87,24 +83,22 @@ export interface ModeMeta {
 
 export const GAME_MODES: ModeMeta[] = [
   { id: "stat", icon: "⚡", label: "7-STAT ROLL", short: "7-STAT", desc: "Beat a boss's threat across 7 stats" },
-  { id: "kp", icon: "🛡️", label: "KILL / PROTECT", short: "KILL/PROT", desc: "5v5 play-by-play survival clash" },
-  { id: "rank", icon: "🏆", label: "BLIND RANK", short: "BLIND RANK", desc: "Blind rank 5 or 10 by Overall" },
-  { id: "statrank", icon: "🎯", label: "STAT BLIND RANK", short: "STAT RANK", desc: "Blind rank 5 or 10 by 1 stat", badge: "NEW" },
-  { id: "squad", icon: "🔥", label: "SQUAD 5", short: "SQUAD 5", desc: "5-role dream team vs rival squad" },
-  { id: "gauntlet", icon: "⚔️", label: "GAUNTLET", short: "GAUNTLET", desc: "Endless 1v1 stat survival streak" },
-  { id: "budget", icon: "💰", label: "$15 DREAM TEAM", short: "$15 TEAM", desc: "Draft a $15 squad vs 3-Boss Raid", badge: "NEW" },
-  { id: "bracket", icon: "🏅", label: "8-MAN BRACKET", short: "BRACKET", desc: "Pick your champ in 8-hero knockout", badge: "NEW" },
-  { id: "hilo", icon: "📈", label: "HIGHER / LOWER", short: "HI / LO", desc: "Guess higher or lower stat streak", badge: "NEW" },
+  { id: "kp", icon: "🛡️", label: "KILL / PROTECT", short: "KILL/PROT", desc: "5v5 Knockout Clash or Total Score verdict" },
+  { id: "rank", icon: "🏆", label: "BLIND RANK", short: "BLIND RANK", desc: "Blind rank 5 or 10 cards by Overall" },
+  { id: "statrank", icon: "🎯", label: "STAT BLIND RANK", short: "STAT RANK", desc: "Blind rank 5 or 10 cards by 1 stat", badge: "NEW" },
+  { id: "budget", icon: "💰", label: "$15 DREAM TEAM", short: "$15 TEAM", desc: "Fill all 5 roles on $15 ($5/$3/$1) vs Rival Squad", badge: "NEW" },
   { id: "crew", icon: "🚨", label: "SURVIVAL CREW", short: "CREW", desc: "6 viral roles — survive or get wiped", badge: "NEW" },
   { id: "fraud", icon: "🕵️", label: "SPOT THE FRAUD", short: "FRAUD", desc: "5s timer — tap the odd card out", badge: "NEW" },
 ];
 
 export type Difficulty = "NORMAL" | "HARD" | "NIGHTMARE";
+export type KPVerdictMode = "knockout" | "total";
 
 export interface AppSettings {
   selectedUniverses: Universe[];
   balancedMix: boolean;
   difficulty: Difficulty;
+  kpVerdictMode: KPVerdictMode;
   rankSize: 5 | 10;
   statRankStat: StatKey;
   dailyMode: boolean;

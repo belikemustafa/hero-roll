@@ -1,22 +1,19 @@
-import { ALL_UNIVERSES, type AppSettings, type Difficulty, type StatKey, type Universe } from "./types";
+import { ALL_UNIVERSES, type AppSettings, type Difficulty, type KPVerdictMode, type StatKey, type Universe } from "./types";
 
-const SETTINGS_KEY = "heroroll_settings_v4";
-const DEX_KEY = "heroroll_dex_v4";
-const HOLO_KEY = "heroroll_holo_v4";
-const STATS_KEY = "heroroll_records_v4";
+const SETTINGS_KEY = "heroroll_settings_v5";
+const STATS_KEY = "heroroll_records_v5";
 
 export interface PlayerRecords {
-  gauntletBest: number;
-  hiloBest: number;
   fraudBest: number;
   rankBestStreak: number;
-  dailyCompleted: Record<string, string>; // "YYYY-MM-DD:mode" -> summary
+  dailyCompleted: Record<string, string>;
 }
 
 const DEFAULT_SETTINGS: AppSettings = {
   selectedUniverses: [...ALL_UNIVERSES],
   balancedMix: true,
   difficulty: "NORMAL",
+  kpVerdictMode: "knockout",
   rankSize: 5,
   statRankStat: "STRENGTH",
   dailyMode: false,
@@ -45,6 +42,7 @@ export function loadSettings(): AppSettings {
       difficulty: typeof parsed.difficulty === "string" && VALID_DIFFS.has(parsed.difficulty)
         ? (parsed.difficulty as Difficulty)
         : "NORMAL",
+      kpVerdictMode: parsed.kpVerdictMode === "total" ? "total" : ("knockout" as KPVerdictMode),
       rankSize: parsed.rankSize === 10 ? 10 : 5,
       statRankStat: typeof parsed.statRankStat === "string" && VALID_STATS.has(parsed.statRankStat)
         ? (parsed.statRankStat as StatKey)
@@ -65,64 +63,24 @@ export function saveSettings(s: AppSettings): void {
   } catch { /* ignore */ }
 }
 
-export function loadUnlockedDex(): Set<string> {
-  try {
-    const raw = localStorage.getItem(DEX_KEY);
-    if (!raw) return new Set();
-    const arr = JSON.parse(raw);
-    return new Set(Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-export function saveUnlockedDex(set: Set<string>): void {
-  try {
-    localStorage.setItem(DEX_KEY, JSON.stringify([...set]));
-  } catch { /* ignore */ }
-}
-
-export function loadHoloDex(): Set<string> {
-  try {
-    const raw = localStorage.getItem(HOLO_KEY);
-    if (!raw) return new Set();
-    const arr = JSON.parse(raw);
-    return new Set(Array.isArray(arr) ? arr.filter((x): x is string => typeof x === "string") : []);
-  } catch {
-    return new Set();
-  }
-}
-
-export function saveHoloDex(set: Set<string>): void {
-  try {
-    localStorage.setItem(HOLO_KEY, JSON.stringify([...set]));
-  } catch { /* ignore */ }
-}
-
 export function loadRecords(): PlayerRecords {
-  const legacyGauntlet = Number(localStorage.getItem("heroroll_gauntlet_best") || "0") || 0;
   try {
     const raw = localStorage.getItem(STATS_KEY);
-    if (!raw) {
-      return { gauntletBest: legacyGauntlet, hiloBest: 0, fraudBest: 0, rankBestStreak: 0, dailyCompleted: {} };
-    }
+    if (!raw) return { fraudBest: 0, rankBestStreak: 0, dailyCompleted: {} };
     const p = JSON.parse(raw) as Partial<PlayerRecords>;
     return {
-      gauntletBest: Math.max(legacyGauntlet, Number(p.gauntletBest) || 0),
-      hiloBest: Number(p.hiloBest) || 0,
       fraudBest: Number(p.fraudBest) || 0,
       rankBestStreak: Number(p.rankBestStreak) || 0,
       dailyCompleted: p.dailyCompleted && typeof p.dailyCompleted === "object" ? p.dailyCompleted : {},
     };
   } catch {
-    return { gauntletBest: legacyGauntlet, hiloBest: 0, fraudBest: 0, rankBestStreak: 0, dailyCompleted: {} };
+    return { fraudBest: 0, rankBestStreak: 0, dailyCompleted: {} };
   }
 }
 
 export function saveRecords(rec: PlayerRecords): void {
   try {
     localStorage.setItem(STATS_KEY, JSON.stringify(rec));
-    localStorage.setItem("heroroll_gauntlet_best", String(rec.gauntletBest));
   } catch { /* ignore */ }
 }
 

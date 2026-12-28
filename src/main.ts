@@ -19,14 +19,10 @@ import { sound as rawSound } from "./sound";
 import {
   getDailyIssueNumber,
   getTodayKey,
-  loadHoloDex,
   loadRecords,
   loadSettings,
-  loadUnlockedDex,
-  saveHoloDex,
   saveRecords,
   saveSettings,
-  saveUnlockedDex,
   type PlayerRecords,
 } from "./storage";
 import {
@@ -35,6 +31,7 @@ import {
   type AppSettings,
   type Difficulty,
   type GameMode,
+  type KPVerdictMode,
 } from "./types";
 import { copyToClipboard, escapeHTML, heroCardHTML, portraitImgHTML } from "./ui";
 
@@ -72,10 +69,11 @@ const sound = {
   syncMute: (enabled: boolean) => {
     if (rawSound.isMuted() === enabled) rawSound.toggleMute();
   },
-  click: () => rawSound.tick(1.15),
+  click: () => rawSound.tick(1.05),
   reroll: () => rawSound.reroll(),
-  lock: (crit = false) => rawSound.lockIn(crit ? 0.98 : 0.65),
-  tick: (idx = 0) => rawSound.tick(0.9 + (idx % 8) * 0.06),
+  lock: (crit = false) => rawSound.lockIn(crit ? 0.96 : 0.6),
+  tick: (idx = 0) => rawSound.tick(0.92 + (idx % 6) * 0.05),
+  tally: (idx: number) => rawSound.tallyStep(idx),
   victory: () => rawSound.victory(),
   defeat: () => rawSound.defeat(),
 };
@@ -83,8 +81,6 @@ const sound = {
 let settings: AppSettings = loadSettings();
 sound.syncMute(settings.sfxEnabled);
 
-let unlockedDex: Set<string> = loadUnlockedDex();
-let holoDex: Set<string> = loadHoloDex();
 let records: PlayerRecords = loadRecords();
 
 let activeMode: GameMode = "stat";
@@ -94,7 +90,6 @@ let kpClashTimer: number | null = null;
 let toastTimer: number | null = null;
 let flashTimer: number | null = null;
 
-// Per-session 2-player state (used by 7-Stat Roll, Blind Rank, Stat Blind Rank, Squad 5)
 let twoP: TwoPlayerTracker | null = null;
 let sessionHoloIds = new Set<string>();
 
@@ -139,26 +134,13 @@ function getRoundRng(salt: string): RngFn {
   return Math.random;
 }
 
-function unlockCard(c: Character): boolean {
-  let changed = false;
-  if (!unlockedDex.has(c.id)) {
-    unlockedDex.add(c.id);
-    changed = true;
-  }
-  if (changed) saveUnlockedDex(unlockedDex);
-
-  // 1-in-20 rare Holo Gold Foil pull!
-  let pulledHolo = false;
+function rollHolo(c: Character): boolean {
   if (settings.holoEnabled && Math.random() < 0.05) {
-    pulledHolo = true;
     sessionHoloIds.add(c.id);
-    if (!holoDex.has(c.id)) {
-      holoDex.add(c.id);
-      saveHoloDex(holoDex);
-    }
     fx.popWord(window.innerWidth * 0.5, window.innerHeight * 0.25, "✨ HOLO GOLD!", "#facc15", c.name);
+    return true;
   }
-  return pulledHolo;
+  return false;
 }
 
 function isHoloCard(id: string): boolean {
@@ -274,31 +256,31 @@ function runCardSpin(
 }
 
 // =========================================================================
-// EXTRA MODES CONTROLLER (5 NEW MODES)
+// EXTRA MODES CONTROLLER ($15 DREAM TEAM, SURVIVAL CREW, SPOT THE FRAUD)
 // =========================================================================
 const extraModes = new ExtraModesController({
   stageMount,
   getSettings: () => settings,
   getRng: getRoundRng,
-  unlockCard,
+  rollHolo,
   isHoloCard,
   sound,
   fx,
   showToast,
   showFlashBanner,
-  recordHighScore: (key, score) => {
-    if (score > records[key]) {
-      records[key] = score;
+  recordFraudBest: (score) => {
+    if (score > records.fraudBest) {
+      records.fraudBest = score;
       saveRecords(records);
     }
-    return records[key];
+    return records.fraudBest;
   },
-  getRecord: (key) => records[key],
+  getFraudBest: () => records.fraudBest,
   shareScore,
 });
 
 // =========================================================================
-// MODALS MANAGER (SETTINGS, ALL CARDS & STATS DEX, MULTI-SELECT CATEGORIES)
+// MODALS MANAGER (SETTINGS, ALL CARDS & STATS, MULTI-SELECT CATEGORIES)
 // =========================================================================
 const modals = new ModalManager({
   getSettings: () => settings,
@@ -314,18 +296,12 @@ const modals = new ModalManager({
       render();
     }
   },
-  getUnlocked: () => unlockedDex,
-  getHolos: () => holoDex,
   getRecords: () => records,
   resetProgress: () => {
-    unlockedDex = new Set();
-    holoDex = new Set();
     sessionHoloIds = new Set();
-    records = { gauntletBest: 0, hiloBest: 0, fraudBest: 0, rankBestStreak: 0, dailyCompleted: {} };
-    saveUnlockedDex(unlockedDex);
-    saveHoloDex(holoDex);
+    records = { fraudBest: 0, rankBestStreak: 0, dailyCompleted: {} };
     saveRecords(records);
-    showToast("Records & Card Dex cleared");
+    showToast("Records reset");
   },
   selectMode: (mode) => switchMode(mode),
   getActiveMode: () => activeMode,
@@ -348,7 +324,7 @@ function initTwoPForCurrentMode(): void {
 }
 
 // =========================================================================
-// HEADER & MODE BAR RENDERING (MULTI-SELECT CATEGORIES + 11 MODES)
+// HEADER & MODE BAR RENDERING (MULTI-SELECT CATEGORIES + 7 MODES)
 // =========================================================================
 function renderHeaderBars(): void {
   const sel = new Set(settings.selectedUniverses);
@@ -397,7 +373,6 @@ function renderHeaderBars(): void {
       const u = btn.dataset.uni as Universe;
       const cur = new Set(settings.selectedUniverses);
       if (cur.size === ALL_UNIVERSES.length) {
-        // First tap from ALL isolates that category for quick filtering; tapping more adds them!
         settings.selectedUniverses = [u];
       } else if (cur.has(u)) {
         if (cur.size === 1) {
@@ -432,13 +407,12 @@ function renderHeaderBars(): void {
     tab.addEventListener("click", () => switchMode(tab.dataset.mode as GameMode));
   });
 
-  // Scroll active tab into view smoothly on mobile
   const activeTab = modeSwitcher.querySelector<HTMLElement>('[aria-selected="true"]');
   activeTab?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
 }
 
 // =========================================================================
-// MODE 1: 7-STAT ROLL (WITH DIFFICULTY TOGGLE + SYNERGY + 2P + DAILY)
+// MODE 1: 7-STAT ROLL (DIFFICULTY TOGGLE + SYNERGY + 2P + DAILY)
 // =========================================================================
 interface StatGameState {
   target: Character;
@@ -466,7 +440,6 @@ function computeThreat(target: Character, diff: Difficulty): number {
 function createFreshStatState(): StatGameState {
   const rng = getRoundRng("stat");
   const deck = drawDeck(settings.selectedUniverses, 40, settings.balancedMix, rng);
-  // Pick target based on Difficulty
   let targetPool = deck;
   if (settings.difficulty === "NIGHTMARE") {
     const titans = deck.filter((c) => c.overall >= 90);
@@ -478,8 +451,7 @@ function createFreshStatState(): StatGameState {
   const target = targetPool[Math.floor(rng() * targetPool.length)] ?? deck[0];
   const rest = deck.filter((c) => c.id !== target.id);
   const current = rest.pop()!;
-  unlockCard(target);
-  unlockCard(current);
+  rollHolo(current);
 
   return {
     target,
@@ -522,7 +494,7 @@ function drawNextStatCard(): Character {
     statState.deck = drawDeck(settings.selectedUniverses, 20, settings.balancedMix, Math.random, used);
   }
   const next = statState.deck.pop()!;
-  unlockCard(next);
+  rollHolo(next);
   return next;
 }
 
@@ -584,18 +556,18 @@ function lockStatSlot(stat: StatKey): void {
 
 async function runStatTally(): Promise<void> {
   statState.displayedScore = 0;
-  for (const s of STATS) {
+  for (let i = 0; i < STATS.length; i++) {
+    const s = STATS[i];
     if (activeMode !== "stat") return;
     const c = statState.assigned[s.key];
     if (!c) continue;
     statState.tallyActiveStat = s.key;
     statState.displayedScore += c.stats[s.key];
-    sound.tick(3);
+    sound.tally(i);
     render();
     await sleep(170);
   }
 
-  // Universe Synergy Bonus (+6 if 3+ picks share a universe!)
   const uniCounts: Partial<Record<Universe, number>> = {};
   Object.values(statState.assigned).forEach((c) => {
     if (c) uniCounts[c.universe] = (uniCounts[c.universe] ?? 0) + 1;
@@ -768,7 +740,7 @@ function renderStatMode(): void {
 }
 
 // =========================================================================
-// MODE 2: KILL / PROTECT (WITH ANIMATED BATTLE PLAY-BY-PLAY CLASH!)
+// MODE 2: KILL / PROTECT — WITH KNOCKOUT CLASH OR TOTAL SCORE OPTION!
 // =========================================================================
 interface KPPairResult {
   round: number;
@@ -798,7 +770,7 @@ function createFreshKPState(subMode: KPSubMode): KPGameState {
   const rng = getRoundRng("kp");
   const deck = drawDeck(settings.selectedUniverses, 32, settings.balancedMix, rng);
   const current = deck.pop()!;
-  unlockCard(current);
+  rollHolo(current);
   return {
     subMode,
     slots: Array(10).fill(null),
@@ -853,49 +825,86 @@ function pickUniqueKPChar(): Character {
   while (kpState.deck.length > 0) {
     const c = kpState.deck.pop()!;
     if (!used.has(c.id)) {
-      unlockCard(c);
+      rollHolo(c);
       return c;
     }
   }
   const fresh = drawDeck(settings.selectedUniverses, 10, settings.balancedMix, Math.random, used);
   const picked = fresh[0] ?? ROSTER[0];
-  unlockCard(picked);
+  rollHolo(picked);
   return picked;
 }
 
-function beginKPPlayByPlayClash(): void {
+function computeKPPairs(): KPPairResult[] {
+  const statPool: StatKey[] = ["COMBAT", "POWER", "STRENGTH", "SPEED", "MAGIC"];
+  return [0, 1, 2, 3, 4].map((i) => {
+    const killer = kpState.slots[i]!;
+    const protector = kpState.slots[i + 5]!;
+    const stat = statPool[i];
+    const killScore = Math.round(killer.overall * 0.65 + killer.stats[stat] * 1.9);
+    const protScore = Math.round(protector.overall * 0.65 + protector.stats[stat] * 1.9);
+    return { round: i + 1, killer, protector, stat, killScore, protScore, protectedWon: protScore >= killScore };
+  });
+}
+
+function computeKPTotalScore(): { killTotal: number; protTotal: number; killMVP: Character; protMVP: Character; survived: boolean } {
+  const killers = kpState.slots.slice(0, 5).filter((c): c is Character => Boolean(c));
+  const protectors = kpState.slots.slice(5, 10).filter((c): c is Character => Boolean(c));
+  const killTotal = killers.reduce((s, c) => s + c.overall, 0);
+  const protTotal = protectors.reduce((s, c) => s + c.overall, 0);
+  const killMVP = [...killers].sort((a, b) => b.overall - a.overall)[0] ?? ROSTER[0];
+  const protMVP = [...protectors].sort((a, b) => b.overall - a.overall)[0] ?? ROSTER[0];
+  return { killTotal, protTotal, killMVP, protMVP, survived: protTotal >= killTotal };
+}
+
+function finishKPByMode(): void {
   if (kpAutoInterval !== null) {
     window.clearInterval(kpAutoInterval);
     kpAutoInterval = null;
   }
+
+  // Option A: Classic Total Score verdict!
+  if (settings.kpVerdictMode === "total") {
+    kpState.clashPairs = computeKPPairs();
+    kpState.clashing = false;
+    kpState.complete = true;
+    const { survived, protTotal, killTotal } = computeKPTotalScore();
+    if (survived) {
+      sound.victory();
+      fx.confetti();
+      showFlashBanner(`🛡️ SURVIVED (${protTotal} vs ${killTotal})!`);
+    } else {
+      sound.defeat();
+      fx.shake(true);
+      showFlashBanner(`💀 ELIMINATED (${killTotal} vs ${protTotal})!`);
+    }
+    render();
+    return;
+  }
+
+  // Option B: Animated 1v1 Knockout Clash!
   kpState.clashing = true;
   kpState.clashPairs = [];
   render();
 
-  const statPool: StatKey[] = ["COMBAT", "POWER", "STRENGTH", "SPEED", "MAGIC"];
+  const allPairs = computeKPPairs();
   const stepPair = (i: number) => {
     if (activeMode !== "kp") return;
-    const killer = kpState.slots[i]!;
-    const protector = kpState.slots[i + 5]!;
-    const stat = statPool[i % statPool.length];
-    const killScore = Math.round(killer.overall * 0.65 + killer.stats[stat] * 1.9);
-    const protScore = Math.round(protector.overall * 0.65 + protector.stats[stat] * 1.9);
-    const protectedWon = protScore >= killScore;
-
-    kpState.clashPairs.push({ round: i + 1, killer, protector, stat, killScore, protScore, protectedWon });
-    sound.lock(protectedWon);
-    fx.shake(!protectedWon);
+    const pair = allPairs[i];
+    kpState.clashPairs.push(pair);
+    sound.lock(pair.protectedWon);
+    fx.shake(!pair.protectedWon);
     fx.popWord(
       window.innerWidth * 0.5,
       window.innerHeight * 0.36,
-      protectedWon ? `🛡️ PAIR ${i + 1}: SAVED!` : `💀 PAIR ${i + 1}: KO!`,
-      protectedWon ? "#38bdf8" : "#ef4444",
-      `${protector.name} vs ${killer.name}`
+      pair.protectedWon ? `🛡️ PAIR ${i + 1}: SAVED!` : `💀 PAIR ${i + 1}: KO!`,
+      pair.protectedWon ? "#38bdf8" : "#ef4444",
+      `${pair.protector.name} vs ${pair.killer.name}`
     );
     render();
 
     if (i < 4) {
-      kpClashTimer = window.setTimeout(() => stepPair(i + 1), 780);
+      kpClashTimer = window.setTimeout(() => stepPair(i + 1), 720);
     } else {
       kpState.clashing = false;
       kpState.complete = true;
@@ -903,17 +912,17 @@ function beginKPPlayByPlayClash(): void {
       if (protWins >= 3) {
         sound.victory();
         fx.confetti();
-        showFlashBanner(`🛡️ SURVIVED ${protWins}-to-${5 - protWins}!`);
+        showFlashBanner(`🛡️ SURVIVED ${protWins}-${5 - protWins}!`);
       } else {
         sound.defeat();
         fx.shake(true);
-        showFlashBanner(`💀 WIPED ${5 - protWins}-to-${protWins}!`);
+        showFlashBanner(`💀 WIPED ${5 - protWins}-${protWins}!`);
       }
       render();
     }
   };
 
-  kpClashTimer = window.setTimeout(() => stepPair(0), 420);
+  kpClashTimer = window.setTimeout(() => stepPair(0), 380);
 }
 
 function lockNextKPRoulette(): void {
@@ -929,7 +938,7 @@ function lockNextKPRoulette(): void {
 
   if (kpState.nextIdx >= 10) {
     kpState.autoRunning = false;
-    beginKPPlayByPlayClash();
+    finishKPByMode();
   } else {
     render();
   }
@@ -942,7 +951,7 @@ async function runKPAutoFilter(): Promise<void> {
   while (kpState.autoRunning && !kpState.complete && !kpState.clashing && activeMode === "kp") {
     lockNextKPRoulette();
     if (kpState.nextIdx >= 10) break;
-    await sleep(340);
+    await sleep(320);
   }
   kpState.autoRunning = false;
 }
@@ -953,9 +962,8 @@ function lockBlindKPSlot(idx: number): void {
   kpState.justSlammedIdx = idx;
   sound.lock(false);
   fx.boostSpeed(0.08);
-  const allFilled = kpState.slots.every(Boolean);
-  if (allFilled) {
-    beginKPPlayByPlayClash();
+  if (kpState.slots.every(Boolean)) {
+    finishKPByMode();
   } else {
     kpState.current = pickUniqueKPChar();
     kpState.spinning = true;
@@ -1002,60 +1010,107 @@ function renderKPMode(): void {
       ${[5, 6, 7, 8, 9].map((i) => renderSlot(i, "protect")).join("")}
     </div>`;
 
+  const verdictToggleHTML = `
+    <div class="kp-verdict-toggle" role="group" aria-label="Kill/Protect scoring mode">
+      <button type="button" class="verdict-pill" data-kp-verdict="knockout" aria-pressed="${settings.kpVerdictMode === "knockout"}">⚔️ 1v1 KNOCKOUT</button>
+      <button type="button" class="verdict-pill" data-kp-verdict="total" aria-pressed="${settings.kpVerdictMode === "total"}">📊 TOTAL SCORE</button>
+    </div>`;
+
   let rightHTML = "";
   if (kpState.clashing || kpState.complete) {
-    const protWins = kpState.clashPairs.filter((p) => p.protectedWon).length;
-    const killWins = kpState.clashPairs.length - protWins;
-    const survived = protWins >= 3;
-    rightHTML = `
-      <div class="kp-clash-panel">
-        <div class="kp-clash-head">
-          <span class="kp-score-pill kill">💀 KILLERS: ${killWins}</span>
-          <span class="kp-clash-title">⚔️ 5v5 PLAY-BY-PLAY CLASH</span>
-          <span class="kp-score-pill prot">🛡️ PROTECTORS: ${protWins}</span>
-        </div>
-        <div class="kp-pair-list">
-          ${[0, 1, 2, 3, 4]
-            .map((i) => {
-              const p = kpState.clashPairs[i];
-              if (!p) {
-                return `<div class="kp-pair-row waiting"><span>ROUND ${i + 1}: #${i + 1} vs #${i + 6} — CLASHING...</span></div>`;
-              }
-              return `
-                <div class="kp-pair-row ${p.protectedWon ? "prot-win" : "kill-win"}">
-                  <div class="kp-pair-side">
-                    <div class="kp-pair-img">${portraitImgHTML(p.killer)}</div>
-                    <span class="kp-pair-name">${escapeHTML(p.killer.name)}</span>
-                    <strong class="kp-pair-pts">${p.killScore}</strong>
+    if (settings.kpVerdictMode === "total" && kpState.complete) {
+      const { killTotal, protTotal, killMVP, protMVP, survived } = computeKPTotalScore();
+      const total = Math.max(1, killTotal + protTotal);
+      const killPct = Math.round((killTotal / total) * 100);
+      const protPct = 100 - killPct;
+
+      rightHTML = `
+        ${verdictToggleHTML}
+        <div class="kp-verdict-box">
+          <div class="outcome-word ${survived ? "" : "defeat"}">${survived ? "🛡️ YOU SURVIVED!" : "💀 ELIMINATED!"}</div>
+          <div class="kp-clash-meter">
+            <div class="kp-bar-nums">
+              <span style="color:#fca5a5">💀 KILLERS: ${killTotal}</span>
+              <span style="color:#7dd3fc">🛡️ PROTECTORS: ${protTotal}</span>
+            </div>
+            <div class="kp-bar-track">
+              <div class="kp-bar-kill" style="inline-size:${killPct}%"></div>
+              <div class="kp-bar-protect" style="inline-size:${protPct}%"></div>
+            </div>
+          </div>
+          <div class="kp-mvp-row">
+            <div class="kp-mvp-pill">
+              <small>💀 TOP KILLER MVP</small>
+              <strong>${escapeHTML(killMVP.name)} (${killMVP.overall})</strong>
+            </div>
+            <div class="kp-mvp-pill">
+              <small>🛡️ TOP PROTECTOR MVP</small>
+              <strong>${escapeHTML(protMVP.name)} (${protMVP.overall})</strong>
+            </div>
+          </div>
+          <div class="extra-btn-row">
+            <button type="button" id="kpShareBtn" class="comic-btn-sm">📋 COPY SCORE</button>
+            <button type="button" id="kpPlayAgainBtn" class="comic-btn-sm primary">↻ PLAY AGAIN</button>
+          </div>
+        </div>`;
+    } else {
+      const protWins = kpState.clashPairs.filter((p) => p.protectedWon).length;
+      const killWins = kpState.clashPairs.length - protWins;
+      const survived = protWins >= 3;
+      rightHTML = `
+        ${kpState.complete ? verdictToggleHTML : ""}
+        <div class="kp-clash-panel">
+          <div class="kp-clash-head">
+            <span class="kp-score-pill kill">💀 KILLERS: ${killWins}</span>
+            <span class="kp-clash-title">⚔️ 5v5 KNOCKOUT CLASH</span>
+            <span class="kp-score-pill prot">🛡️ PROTECTORS: ${protWins}</span>
+          </div>
+          <div class="kp-pair-list">
+            ${[0, 1, 2, 3, 4]
+              .map((i) => {
+                const p = kpState.clashPairs[i];
+                if (!p) {
+                  return `<div class="kp-pair-row waiting"><span>ROUND ${i + 1}: #${i + 1} vs #${i + 6} — CLASHING...</span></div>`;
+                }
+                return `
+                  <div class="kp-pair-row ${p.protectedWon ? "prot-win" : "kill-win"}">
+                    <div class="kp-pair-side">
+                      <div class="kp-pair-img">${portraitImgHTML(p.killer)}</div>
+                      <span class="kp-pair-name">${escapeHTML(p.killer.name)}</span>
+                      <strong class="kp-pair-pts">${p.killScore}</strong>
+                    </div>
+                    <span class="kp-pair-badge ${p.protectedWon ? "prot" : "kill"}">${p.protectedWon ? "🛡️ SAVED" : "💀 KO!"}</span>
+                    <div class="kp-pair-side right">
+                      <strong class="kp-pair-pts">${p.protScore}</strong>
+                      <span class="kp-pair-name">${escapeHTML(p.protector.name)}</span>
+                      <div class="kp-pair-img">${portraitImgHTML(p.protector)}</div>
+                    </div>
+                  </div>`;
+              })
+              .join("")}
+          </div>
+          ${
+            kpState.complete
+              ? `<div class="kp-final-bar">
+                  <div class="kp-final-verdict ${survived ? "win" : "lose"}">${survived ? "🛡️ YOU SURVIVED!" : "💀 ELIMINATED!"}</div>
+                  <div class="extra-btn-row">
+                    <button type="button" id="kpShareBtn" class="comic-btn-sm">📋 COPY</button>
+                    <button type="button" id="kpPlayAgainBtn" class="comic-btn-sm primary">↻ PLAY AGAIN</button>
                   </div>
-                  <span class="kp-pair-badge ${p.protectedWon ? "prot" : "kill"}">${p.protectedWon ? "🛡️ SAVED" : "💀 KO!"}</span>
-                  <div class="kp-pair-side right">
-                    <strong class="kp-pair-pts">${p.protScore}</strong>
-                    <span class="kp-pair-name">${escapeHTML(p.protector.name)}</span>
-                    <div class="kp-pair-img">${portraitImgHTML(p.protector)}</div>
-                  </div>
-                </div>`;
-            })
-            .join("")}
-        </div>
-        ${
-          kpState.complete
-            ? `<div class="kp-final-bar">
-                <div class="kp-final-verdict ${survived ? "win" : "lose"}">${survived ? "🛡️ YOU SURVIVED!" : "💀 ELIMINATED!"}</div>
-                <div class="extra-btn-row">
-                  <button type="button" id="kpShareBtn" class="comic-btn-sm">📋 COPY</button>
-                  <button type="button" id="kpPlayAgainBtn" class="comic-btn-sm primary">↻ PLAY AGAIN</button>
-                </div>
-              </div>`
-            : ""
-        }
-      </div>`;
+                </div>`
+              : ""
+          }
+        </div>`;
+    }
   } else {
     const isKillPhase = kpState.subMode === "roulette" && kpState.nextIdx < 5;
     rightHTML = `
-      <div class="kp-submode-bar" role="group" aria-label="Kill/Protect mode">
-        <button type="button" class="submode-pill" data-kp-sub="roulette" aria-pressed="${kpState.subMode === "roulette"}">⚡ ROULETTE (1→10)</button>
-        <button type="button" class="submode-pill" data-kp-sub="blind" aria-pressed="${kpState.subMode === "blind"}">🎯 BLIND PICK</button>
+      <div class="kp-top-toggles">
+        <div class="kp-submode-bar" role="group" aria-label="Kill/Protect pick style">
+          <button type="button" class="submode-pill" data-kp-sub="roulette" aria-pressed="${kpState.subMode === "roulette"}">⚡ ROULETTE</button>
+          <button type="button" class="submode-pill" data-kp-sub="blind" aria-pressed="${kpState.subMode === "blind"}">🎯 BLIND PICK</button>
+        </div>
+        ${verdictToggleHTML}
       </div>
       <div class="kp-phase-tag ${kpState.subMode === "blind" ? "protect" : isKillPhase ? "kill" : "protect"}">
         ${kpState.subMode === "blind" ? "TAP ANY OPEN SLOT 1–10 TO LOCK CARD!" : isKillPhase ? `SLOT #${kpState.nextIdx + 1} · TRYING TO KILL YOU!` : `SLOT #${kpState.nextIdx + 1} · PROTECTING YOU!`}
@@ -1092,6 +1147,17 @@ function renderKPMode(): void {
       startNewKPGame(b.dataset.kpSub as KPSubMode);
     })
   );
+  stageMount.querySelectorAll<HTMLButtonElement>("[data-kp-verdict]").forEach((b) =>
+    b.addEventListener("click", () => {
+      const m = b.dataset.kpVerdict as KPVerdictMode;
+      if (m === settings.kpVerdictMode) return;
+      settings.kpVerdictMode = m;
+      saveSettings(settings);
+      sound.click();
+      showToast(m === "knockout" ? "Verdict: ⚔️ 1v1 Knockout Clash" : "Verdict: 📊 Total Score");
+      render();
+    })
+  );
   stageMount.querySelectorAll<HTMLButtonElement>("[data-kp-slot]").forEach((b) =>
     b.addEventListener("click", () => {
       if (kpState.subMode === "blind") lockBlindKPSlot(Number(b.dataset.kpSlot));
@@ -1107,8 +1173,13 @@ function renderKPMode(): void {
     startNewKPGame(kpState.subMode);
   });
   document.getElementById("kpShareBtn")?.addEventListener("click", () => {
-    const pw = kpState.clashPairs.filter((p) => p.protectedWon).length;
-    void shareScore(`HERO ROLL 🛡️ Kill / Protect 5v5 Clash: ${pw >= 3 ? "SURVIVED 🛡️" : "WIPED 💀"} (${pw}-${5 - pw})`);
+    if (settings.kpVerdictMode === "total") {
+      const t = computeKPTotalScore();
+      void shareScore(`HERO ROLL 🛡️ Kill / Protect (Total Score): ${t.survived ? "SURVIVED 🛡️" : "WIPED 💀"} (${t.protTotal} vs ${t.killTotal})`);
+    } else {
+      const pw = kpState.clashPairs.filter((p) => p.protectedWon).length;
+      void shareScore(`HERO ROLL 🛡️ Kill / Protect (1v1 KO): ${pw >= 3 ? "SURVIVED 🛡️" : "WIPED 💀"} (${pw}-${5 - pw})`);
+    }
   });
 }
 
@@ -1134,7 +1205,7 @@ function createFreshRankState(isStatMode: boolean): RankGameState {
   const rng = getRoundRng(isStatMode ? `statrank-${statKey}-${size}` : `rank-${size}`);
   const deck = drawDeck(settings.selectedUniverses, size + 8, settings.balancedMix, rng);
   const current = deck.pop()!;
-  unlockCard(current);
+  rollHolo(current);
   return {
     isStatMode,
     statKey,
@@ -1213,7 +1284,7 @@ function placeBlindRank(idx: number): void {
     render();
   } else {
     const next = rankState.deck.pop()!;
-    unlockCard(next);
+    rollHolo(next);
     rankState.current = next;
     rankState.spinning = true;
     render();
@@ -1232,7 +1303,7 @@ function skipRankCard(): void {
   if (rankState.spinning || rankState.complete || rankState.skipsLeft <= 0) return;
   rankState.skipsLeft--;
   const next = rankState.deck.pop()!;
-  unlockCard(next);
+  rollHolo(next);
   rankState.current = next;
   rankState.spinning = true;
   sound.reroll();
@@ -1387,380 +1458,6 @@ function renderRankMode(): void {
 }
 
 // =========================================================================
-// MODE 5: SQUAD 5 (BIGGER CARDS + NAMES BELOW + 2P + SHARE)
-// =========================================================================
-const SQUAD_ROLES: Array<{ label: string; stat: StatKey; icon: string }> = [
-  { label: "LEADER", stat: "INTELLIGENCE", icon: "🧠" },
-  { label: "MUSCLE", stat: "STRENGTH", icon: "💪" },
-  { label: "SPEEDSTER", stat: "SPEED", icon: "⚡" },
-  { label: "MYSTIC", stat: "MAGIC", icon: "✨" },
-  { label: "WILD CARD", stat: "POWER", icon: "🔥" },
-];
-
-interface SquadGameState {
-  mySquad: (Character | null)[];
-  rivalSquad: Character[];
-  deck: Character[];
-  current: Character;
-  rerollsLeft: number;
-  spinning: boolean;
-  complete: boolean;
-  justSlammedIdx: number;
-}
-
-function createFreshSquadState(): SquadGameState {
-  const rng = getRoundRng("squad");
-  const deck = drawDeck(settings.selectedUniverses, 20, settings.balancedMix, rng);
-  const rivalSquad = deck.splice(0, 5);
-  const current = deck.pop()!;
-  rivalSquad.forEach((c) => unlockCard(c));
-  unlockCard(current);
-  return {
-    mySquad: Array(5).fill(null),
-    rivalSquad,
-    deck,
-    current,
-    rerollsLeft: 1,
-    spinning: false,
-    complete: false,
-    justSlammedIdx: -1,
-  };
-}
-
-let squadState: SquadGameState = createFreshSquadState();
-
-function startNewSquadGame(animate = true): void {
-  stopAllTimers();
-  squadState = createFreshSquadState();
-  if (animate) {
-    squadState.spinning = true;
-    render();
-    runCardSpin("squad-draw-img", "squad-draw-name", "squad-draw-uni", "squad-draw-frame", squadState.current, () => {
-      squadState.spinning = false;
-      render();
-    });
-  } else {
-    render();
-  }
-}
-
-function lockSquadRole(idx: number): void {
-  if (squadState.spinning || squadState.complete || squadState.mySquad[idx]) return;
-  squadState.mySquad[idx] = squadState.current;
-  squadState.justSlammedIdx = idx;
-  sound.lock(false);
-  fx.boostSpeed(0.09);
-
-  if (squadState.mySquad.every(Boolean)) {
-    squadState.complete = true;
-    let wins = 0;
-    SQUAD_ROLES.forEach((r, i) => {
-      if (squadState.mySquad[i]!.stats[r.stat] >= squadState.rivalSquad[i].stats[r.stat]) wins++;
-    });
-    if (wins >= 3) {
-      sound.victory();
-      fx.confetti();
-      showFlashBanner(`🔥 SQUAD WINS ${wins}-${5 - wins}!`);
-    } else {
-      sound.defeat();
-      fx.shake(true);
-    }
-    handleTwoPlayerCompletion(wins, `${wins}/5 roles won`);
-    render();
-  } else {
-    const next = squadState.deck.pop()!;
-    unlockCard(next);
-    squadState.current = next;
-    squadState.spinning = true;
-    render();
-    window.setTimeout(() => {
-      if (activeMode !== "squad") return;
-      runCardSpin("squad-draw-img", "squad-draw-name", "squad-draw-uni", "squad-draw-frame", next, () => {
-        squadState.spinning = false;
-        squadState.justSlammedIdx = -1;
-        render();
-      });
-    }, 80);
-  }
-}
-
-function renderSquadMode(): void {
-  if (renderTwoPHandoffIfNeeded(() => startNewSquadGame(true))) return;
-
-  let myWins = 0;
-  let foeWins = 0;
-  if (squadState.complete) {
-    SQUAD_ROLES.forEach((r, i) => {
-      if (squadState.mySquad[i]!.stats[r.stat] >= squadState.rivalSquad[i].stats[r.stat]) myWins++;
-      else foeWins++;
-    });
-  }
-
-  const rolesHTML = SQUAD_ROLES.map((role, idx) => {
-    const mine = squadState.mySquad[idx];
-    const foe = squadState.rivalSquad[idx];
-    const slam = squadState.justSlammedIdx === idx ? "slam" : "";
-    const myVal = mine ? mine.stats[role.stat] : 0;
-    const foeVal = foe.stats[role.stat];
-    const winCls = squadState.complete ? (myVal >= foeVal ? "win" : "lose") : "";
-
-    return `
-      <div class="squad-col">
-        <div class="squad-role-label">${role.icon} ${role.label}</div>
-        <button
-          type="button"
-          class="squad-slot ${mine ? "filled" : "open"} ${winCls} ${slam}"
-          data-squad-slot="${idx}"
-          ${mine || squadState.spinning || squadState.complete ? "disabled" : ""}
-        >
-          ${
-            mine
-              ? `<div class="slot-art${mine.universe === "POKEMON" ? " poke-bg" : ""}">
-                  ${portraitImgHTML(mine)}
-                  <span class="slot-score">${myVal}</span>
-                </div>
-                <div class="slot-footer-name">${escapeHTML(mine.name)}</div>`
-              : `<span class="slot-plus">+</span><span class="slot-empty-lbl">${role.stat.slice(0, 3)}</span>`
-          }
-        </button>
-        ${
-          squadState.complete
-            ? `<div class="squad-rival-mini">
-                <div class="rival-mini-img">${portraitImgHTML(foe)}</div>
-                <span class="rival-mini-name">${escapeHTML(foe.name)}</span>
-                <strong class="rival-mini-val">${foeVal}</strong>
-              </div>`
-            : ""
-        }
-      </div>`;
-  }).join("");
-
-  stageMount.innerHTML = `
-    <section class="squad-game" aria-label="Squad 5">
-      <div class="squad-top-dock">
-        ${
-          squadState.complete
-            ? `<div class="outcome-banner">
-                <div class="outcome-word ${myWins >= 3 ? "" : "defeat"}">${myWins >= 3 ? `🔥 VICTORY ${myWins}-${foeWins}!` : `💀 RIVAL WINS ${foeWins}-${myWins}!`}</div>
-                ${renderTwoPResultPill()}
-                <div class="extra-btn-row">
-                  <button type="button" id="squadShareBtn" class="comic-cta secondary">📋 COPY</button>
-                  <button type="button" id="squadPlayAgain" class="comic-cta">↻ DRAFT AGAIN</button>
-                </div>
-              </div>`
-            : `<div class="draw-dock-row">
-                ${heroCardHTML(squadState.current, {
-                  size: "lg",
-                  isHolo: isHoloCard(squadState.current.id),
-                  spinning: squadState.spinning,
-                  frameId: "squad-draw-frame",
-                  imgId: "squad-draw-img",
-                  nameId: "squad-draw-name",
-                  uniId: "squad-draw-uni",
-                })}
-                <div class="draw-dock-controls">
-                  <div class="action-ribbon compact-ribbon">DRAFT YOUR 5-ROLE DREAM SQUAD!</div>
-                  <button type="button" id="squadRerollBtn" class="comic-btn-sm primary" ${squadState.rerollsLeft <= 0 || squadState.spinning ? "disabled" : ""}>
-                    🎲 REROLL (${squadState.rerollsLeft})
-                  </button>
-                </div>
-              </div>`
-        }
-      </div>
-      <div class="squad-roles-row">${rolesHTML}</div>
-    </section>
-  `;
-
-  stageMount.querySelectorAll<HTMLButtonElement>("[data-squad-slot]").forEach((btn) =>
-    btn.addEventListener("click", () => lockSquadRole(Number(btn.dataset.squadSlot)))
-  );
-  document.getElementById("squadRerollBtn")?.addEventListener("click", () => {
-    if (squadState.rerollsLeft <= 0 || squadState.spinning) return;
-    squadState.rerollsLeft--;
-    const next = squadState.deck.pop()!;
-    unlockCard(next);
-    squadState.current = next;
-    squadState.spinning = true;
-    sound.reroll();
-    render();
-    runCardSpin("squad-draw-img", "squad-draw-name", "squad-draw-uni", "squad-draw-frame", next, () => {
-      squadState.spinning = false;
-      render();
-    });
-  });
-  document.getElementById("squadPlayAgain")?.addEventListener("click", () => {
-    initTwoPForCurrentMode();
-    sound.reroll();
-    startNewSquadGame(true);
-  });
-  document.getElementById("squadShareBtn")?.addEventListener("click", () => {
-    void shareScore(`HERO ROLL 🔥 Squad 5: ${myWins >= 3 ? "VICTORY" : "DEFEAT"} (${myWins}-${foeWins})!`);
-  });
-}
-
-// =========================================================================
-// MODE 6: SURVIVAL GAUNTLET (BIGGER CARDS + BOSS EVERY 5TH ROUND!)
-// =========================================================================
-interface GauntletState {
-  you: Character;
-  foe: Character;
-  stat: StatKey;
-  streak: number;
-  swapsLeft: number;
-  resolved: boolean;
-  wonRound: boolean;
-  isBossRound: boolean;
-}
-
-function createFreshGauntletState(): GauntletState {
-  const deck = drawDeck(settings.selectedUniverses, 10, settings.balancedMix, Math.random);
-  const you = deck[0];
-  const foe = deck[1];
-  unlockCard(you);
-  unlockCard(foe);
-  return {
-    you,
-    foe,
-    stat: STATS[Math.floor(Math.random() * STATS.length)].key,
-    streak: 0,
-    swapsLeft: 1,
-    resolved: false,
-    wonRound: false,
-    isBossRound: false,
-  };
-}
-
-let gauntletState: GauntletState = createFreshGauntletState();
-
-function startFreshGauntlet(): void {
-  stopAllTimers();
-  gauntletState = createFreshGauntletState();
-  render();
-}
-
-function nextGauntletOpponent(): void {
-  const isBoss = (gauntletState.streak + 1) % 5 === 0;
-  const deck = drawDeck(settings.selectedUniverses, 20, settings.balancedMix, Math.random, new Set([gauntletState.you.id]));
-  const foe = isBoss
-    ? [...deck].sort((a, b) => b.overall - a.overall)[0]
-    : deck[0];
-  unlockCard(foe);
-  gauntletState.foe = foe;
-  gauntletState.stat = STATS[Math.floor(Math.random() * STATS.length)].key;
-  gauntletState.resolved = false;
-  gauntletState.isBossRound = isBoss;
-  if (isBoss) showFlashBanner("⚠️ BOSS ROUND (+2 STREAK)!");
-  render();
-}
-
-function fightGauntlet(): void {
-  if (gauntletState.resolved) return;
-  const yv = gauntletState.you.stats[gauntletState.stat];
-  const fv = gauntletState.foe.stats[gauntletState.stat];
-  gauntletState.resolved = true;
-  gauntletState.wonRound = yv >= fv;
-
-  if (gauntletState.wonRound) {
-    gauntletState.streak += gauntletState.isBossRound ? 2 : 1;
-    if (gauntletState.streak > records.gauntletBest) {
-      records.gauntletBest = gauntletState.streak;
-      saveRecords(records);
-    }
-    if (gauntletState.streak % 3 === 0) {
-      gauntletState.swapsLeft++;
-      showToast("⚡ 3-WIN BONUS: +1 SWAP EARNED!");
-    }
-    sound.lock(true);
-    fx.confetti();
-    fx.popWord(window.innerWidth * 0.5, window.innerHeight * 0.36, "💥 KO!", "#4ade80", `STREAK ${gauntletState.streak}`);
-  } else {
-    sound.defeat();
-    fx.shake(true);
-    fx.popWord(window.innerWidth * 0.5, window.innerHeight * 0.36, "💀 DEFEATED!", "#ef4444");
-  }
-  render();
-}
-
-function renderGauntletMode(): void {
-  const stDef = STATS.find((x) => x.key === gauntletState.stat)!;
-  const yv = gauntletState.you.stats[gauntletState.stat];
-  const fv = gauntletState.foe.stats[gauntletState.stat];
-
-  stageMount.innerHTML = `
-    <section class="extra-stage gauntlet-game" aria-label="Survival Gauntlet">
-      <div class="gauntlet-top">
-        <span class="streak-badge">🔥 STREAK: ${gauntletState.streak}</span>
-        <span class="streak-badge best">🏆 BEST: ${records.gauntletBest}</span>
-      </div>
-
-      <div class="arena-stat-banner ${gauntletState.isBossRound ? "boss-alert" : ""}">
-        ${gauntletState.isBossRound ? "⚠️ BOSS CLASH: " : "CLASH STAT: "}${stDef.label}
-      </div>
-
-      <div class="hilo-arena">
-        <div class="hilo-side">
-          <span class="fighter-role-tag you">YOUR FIGHTER</span>
-          ${heroCardHTML(gauntletState.you, {
-            size: "xl",
-            isHolo: isHoloCard(gauntletState.you.id),
-            extraClass: gauntletState.resolved ? (gauntletState.wonRound ? "winner-glow" : "loser-dim") : "",
-            topRightPill: gauntletState.resolved ? `${stDef.short} ${yv}` : "",
-          })}
-        </div>
-
-        <div class="gauntlet-vs">VS</div>
-
-        <div class="hilo-side">
-          <span class="fighter-role-tag foe">${gauntletState.isBossRound ? "⚠️ BOSS" : "CHALLENGER"}</span>
-          ${heroCardHTML(gauntletState.foe, {
-            size: "xl",
-            isHolo: isHoloCard(gauntletState.foe.id),
-            extraClass: gauntletState.resolved ? (!gauntletState.wonRound ? "winner-glow" : "loser-dim") : "",
-            topRightPill: gauntletState.resolved ? `${stDef.short} ${fv}` : "",
-          })}
-        </div>
-      </div>
-
-      <div class="gauntlet-actions">
-        ${
-          !gauntletState.resolved
-            ? `<button type="button" id="gauntletFightBtn" class="comic-cta">⚔️ CLASH NOW!</button>
-               <button type="button" id="gauntletSwapBtn" class="comic-cta secondary" ${gauntletState.swapsLeft <= 0 ? "disabled" : ""}>
-                 🔄 SWAP FIGHTER (${gauntletState.swapsLeft})
-               </button>`
-            : gauntletState.wonRound
-            ? `<button type="button" id="gauntletNextBtn" class="comic-cta">▶ NEXT CHALLENGER</button>`
-            : `<button type="button" id="gauntletShareBtn" class="comic-cta secondary">📋 COPY STREAK (${gauntletState.streak})</button>
-               <button type="button" id="gauntletResetBtn" class="comic-cta">↻ NEW GAUNTLET</button>`
-        }
-      </div>
-    </section>
-  `;
-
-  document.getElementById("gauntletFightBtn")?.addEventListener("click", fightGauntlet);
-  document.getElementById("gauntletSwapBtn")?.addEventListener("click", () => {
-    if (gauntletState.swapsLeft <= 0 || gauntletState.resolved) return;
-    gauntletState.swapsLeft--;
-    const fresh = drawDeck(settings.selectedUniverses, 4, settings.balancedMix, Math.random, new Set([gauntletState.you.id, gauntletState.foe.id]));
-    gauntletState.you = fresh[0] ?? ROSTER[0];
-    unlockCard(gauntletState.you);
-    sound.reroll();
-    render();
-  });
-  document.getElementById("gauntletNextBtn")?.addEventListener("click", () => {
-    sound.click();
-    nextGauntletOpponent();
-  });
-  document.getElementById("gauntletResetBtn")?.addEventListener("click", () => {
-    sound.reroll();
-    startFreshGauntlet();
-  });
-  document.getElementById("gauntletShareBtn")?.addEventListener("click", () => {
-    void shareScore(`HERO ROLL ⚔️ Survival Gauntlet Streak: ${gauntletState.streak} (Best: ${records.gauntletBest})!`);
-  });
-}
-
-// =========================================================================
 // 2-PLAYER PASS & PLAY HELPERS
 // =========================================================================
 function handleTwoPlayerCompletion(score: number, label: string): void {
@@ -1816,11 +1513,7 @@ function render(): void {
   if (activeMode === "stat") renderStatMode();
   else if (activeMode === "kp") renderKPMode();
   else if (activeMode === "rank" || activeMode === "statrank") renderRankMode();
-  else if (activeMode === "squad") renderSquadMode();
-  else if (activeMode === "gauntlet") renderGauntletMode();
   else if (activeMode === "budget") extraModes.startBudget(false);
-  else if (activeMode === "bracket") extraModes.startBracket(false);
-  else if (activeMode === "hilo") extraModes.startHiLo(false);
   else if (activeMode === "crew") extraModes.startCrew(false);
   else if (activeMode === "fraud") extraModes.startFraud(false);
 }
@@ -1832,11 +1525,7 @@ function restartActiveMode(forceNew: boolean): void {
   else if (activeMode === "kp") startNewKPGame(kpState.subMode);
   else if (activeMode === "rank") startNewRankGame(false, false);
   else if (activeMode === "statrank") startNewRankGame(true, false);
-  else if (activeMode === "squad") startNewSquadGame(false);
-  else if (activeMode === "gauntlet") startFreshGauntlet();
   else if (activeMode === "budget") extraModes.startBudget(forceNew);
-  else if (activeMode === "bracket") extraModes.startBracket(forceNew);
-  else if (activeMode === "hilo") extraModes.startHiLo(forceNew);
   else if (activeMode === "crew") extraModes.startCrew(forceNew);
   else if (activeMode === "fraud") extraModes.startFraud(forceNew);
 }
@@ -1860,7 +1549,6 @@ function switchMode(mode: GameMode): void {
   }
 }
 
-// Top-bar triggers
 document.getElementById("settingsBtn")?.addEventListener("click", () => {
   sound.click();
   modals.openSettings();
@@ -1878,7 +1566,6 @@ document.getElementById("allModesBtn")?.addEventListener("click", () => {
   modals.openModes();
 });
 
-// Keyboard shortcuts
 window.addEventListener("keydown", (e) => {
   if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement || e.target instanceof HTMLTextAreaElement) return;
   if (e.key.toLowerCase() === "m") {
@@ -1889,7 +1576,6 @@ window.addEventListener("keydown", (e) => {
   }
 });
 
-// Initial Boot
 initTwoPForCurrentMode();
 renderHeaderBars();
 render();

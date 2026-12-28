@@ -9,6 +9,7 @@ import {
   type Character,
   type Difficulty,
   type GameMode,
+  type KPVerdictMode,
   type StatKey,
   type Universe,
 } from "./types";
@@ -17,8 +18,6 @@ import { attachDialogLightDismiss, escapeHTML, portraitImgHTML } from "./ui";
 export interface ModalCallbacks {
   getSettings: () => AppSettings;
   updateSettings: (patch: Partial<AppSettings>, resetRound?: boolean) => void;
-  getUnlocked: () => Set<string>;
-  getHolos: () => Set<string>;
   getRecords: () => PlayerRecords;
   resetProgress: () => void;
   selectMode: (mode: GameMode) => void;
@@ -32,10 +31,8 @@ export class ModalManager {
   private modesDialog: HTMLDialogElement;
   private cb: ModalCallbacks;
 
-  // Card Dex filter state
   private dexSearch = "";
   private dexUnis = new Set<Universe>(ALL_UNIVERSES);
-  private dexOnlyUnlocked = false;
   private dexSort: "OVERALL" | StatKey | "NAME" = "OVERALL";
   private dexFiltered: Character[] = [];
   private dexShown = 0;
@@ -75,8 +72,6 @@ export class ModalManager {
 
   private renderSettings(): void {
     const s = this.cb.getSettings();
-    const unlocked = this.cb.getUnlocked().size;
-    const holos = this.cb.getHolos().size;
     const rec = this.cb.getRecords();
     const issueNum = getDailyIssueNumber();
 
@@ -89,7 +84,7 @@ export class ModalManager {
         <button type="button" id="openDexFromSettings" class="dex-launch-btn">
           <span class="dex-launch-left">
             <strong>📚 VIEW ALL CARDS &amp; STATS</strong>
-            <small>Browse all ${ROSTER.length.toLocaleString()} cards · ${unlocked} unlocked · ✨ ${holos} holos</small>
+            <small>All ${ROSTER.length.toLocaleString()} characters unlocked · Search, filter &amp; inspect every stat</small>
           </span>
           <span class="dex-launch-arrow">→</span>
         </button>
@@ -110,11 +105,11 @@ export class ModalManager {
               <span class="set-pill">${s.balancedMix ? "ON" : "OFF"}</span>
             </button>
             <button type="button" class="set-toggle" data-toggle="holoEnabled" aria-pressed="${s.holoEnabled}">
-              <span>✨ HOLO GOLD FOIL PULLS<small>Rare 1-in-20 golden comic sparkle cards</small></span>
+              <span>✨ HOLO GOLD FOIL PULLS<small>Rare 1-in-20 golden shimmer pulls</small></span>
               <span class="set-pill">${s.holoEnabled ? "ON" : "OFF"}</span>
             </button>
             <button type="button" class="set-toggle" data-toggle="sfxEnabled" aria-pressed="${s.sfxEnabled}">
-              <span>🔊 COMIC SOUND FX<small>Retro arcade audio synth effects</small></span>
+              <span>🔊 CARD FOLEY SOUND FX<small>Crisp tactile cardstock snaps &amp; table slaps</small></span>
               <span class="set-pill">${s.sfxEnabled ? "ON" : "OFF"}</span>
             </button>
           </div>
@@ -132,12 +127,24 @@ export class ModalManager {
         </div>
 
         <div class="settings-section">
+          <div class="settings-label">KILL / PROTECT VERDICT STYLE</div>
+          <div class="diff-row" style="grid-template-columns:1fr 1fr">
+            ${([
+              ["knockout", "⚔️ 1v1 KNOCKOUT"],
+              ["total", "📊 TOTAL SCORE"],
+            ] as Array<[KPVerdictMode, string]>)
+              .map(
+                ([m, lbl]) => `<button type="button" class="diff-btn diff-normal" data-kpv="${m}" aria-pressed="${s.kpVerdictMode === m}">${lbl}</button>`
+              )
+              .join("")}
+          </div>
+        </div>
+
+        <div class="settings-section">
           <div class="settings-label">YOUR RECORDS</div>
-          <div class="records-strip">
-            <div class="rec-box"><span>UNLOCKED</span><strong>${unlocked}/${ROSTER.length}</strong></div>
-            <div class="rec-box"><span>GAUNTLET</span><strong>${rec.gauntletBest}</strong></div>
-            <div class="rec-box"><span>HI / LO</span><strong>${rec.hiloBest}</strong></div>
-            <div class="rec-box"><span>FRAUD</span><strong>${rec.fraudBest}</strong></div>
+          <div class="records-strip" style="grid-template-columns:repeat(2,1fr)">
+            <div class="rec-box"><span>ALL CARDS</span><strong>${ROSTER.length.toLocaleString()} UNLOCKED</strong></div>
+            <div class="rec-box"><span>SPOT THE FRAUD BEST</span><strong>${rec.fraudBest}</strong></div>
           </div>
         </div>
 
@@ -160,7 +167,6 @@ export class ModalManager {
         const cur = this.cb.getSettings();
         const nextVal = !cur[key];
         const patch: Partial<AppSettings> = { [key]: nextVal };
-        // Daily and 2P are mutually exclusive for clarity
         if (key === "dailyMode" && nextVal) patch.twoPlayerMode = false;
         if (key === "twoPlayerMode" && nextVal) patch.dailyMode = false;
         const shouldReset = key === "dailyMode" || key === "twoPlayerMode" || key === "balancedMix";
@@ -174,8 +180,14 @@ export class ModalManager {
         this.renderSettings();
       });
     });
+    this.settingsDialog.querySelectorAll<HTMLButtonElement>("[data-kpv]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        this.cb.updateSettings({ kpVerdictMode: btn.dataset.kpv as KPVerdictMode }, false);
+        this.renderSettings();
+      });
+    });
     this.settingsDialog.querySelector("#resetProgressBtn")?.addEventListener("click", () => {
-      if (confirm("Reset all unlocked Card Dex progress and best streaks?")) {
+      if (confirm("Reset your best streaks?")) {
         this.cb.resetProgress();
         this.renderSettings();
       }
@@ -194,7 +206,7 @@ export class ModalManager {
         <button type="button" class="modal-close-btn" id="closeCatBtn" aria-label="Close categories">✕</button>
       </div>
       <div class="modal-body cat-body">
-        <p class="cat-hint">Tap any combo of categories! Currently active: <strong>${totalSelected.toLocaleString()} characters</strong> across <strong>${sel.size}</strong> ${sel.size === 1 ? "category" : "categories"}.</p>
+        <p class="cat-hint">Tap any combo of categories! Active pool: <strong>${totalSelected.toLocaleString()} characters</strong> across <strong>${sel.size}</strong> ${sel.size === 1 ? "category" : "categories"}.</p>
         <div class="cat-grid">
           ${ALL_UNIVERSES.map((u) => {
             const meta = UNIVERSE_META[u];
@@ -217,19 +229,17 @@ export class ModalManager {
 
     this.catDialog.querySelector("#closeCatBtn")?.addEventListener("click", () => this.catDialog.close());
     this.catDialog.querySelector("#catDoneBtn")?.addEventListener("click", () => this.catDialog.close());
-
     this.catDialog.querySelector("#catSelectAllBtn")?.addEventListener("click", () => {
       const next: Universe[] = allOn ? ["MARVEL", "DC", "ANIME"] : [...ALL_UNIVERSES];
       this.cb.updateSettings({ selectedUniverses: next }, true);
       this.renderCategories();
     });
-
     this.catDialog.querySelectorAll<HTMLButtonElement>("[data-cat]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const u = btn.dataset.cat as Universe;
         const cur = new Set(this.cb.getSettings().selectedUniverses);
         if (cur.has(u)) {
-          if (cur.size === 1) return; // keep at least 1 category active
+          if (cur.size === 1) return;
           cur.delete(u);
         } else {
           cur.add(u);
@@ -244,7 +254,7 @@ export class ModalManager {
     const active = this.cb.getActiveMode();
     this.modesDialog.innerHTML = `
       <div class="modal-head">
-        <h2>🎮 ALL 11 GAME MODES</h2>
+        <h2>🎮 ALL 7 GAME MODES</h2>
         <button type="button" class="modal-close-btn" id="closeModesBtn" aria-label="Close modes">✕</button>
       </div>
       <div class="modal-body modes-sheet-body">
@@ -274,20 +284,17 @@ export class ModalManager {
   }
 
   private renderDexShell(): void {
-    const unlocked = this.cb.getUnlocked().size;
-    const holos = this.cb.getHolos().size;
-
     this.dexDialog.innerHTML = `
       <div class="modal-head dex-head">
         <div>
           <h2>📚 ALL CARDS &amp; STATS</h2>
-          <div class="dex-sub-stats">${ROSTER.length.toLocaleString()} TOTAL · ${unlocked} UNLOCKED · ✨ ${holos} HOLO</div>
+          <div class="dex-sub-stats">ALL ${ROSTER.length.toLocaleString()} CHARACTERS UNLOCKED · 6 CATEGORIES</div>
         </div>
         <button type="button" class="modal-close-btn" id="closeDexBtn" aria-label="Close card viewer">✕</button>
       </div>
       <div class="dex-controls">
         <div class="dex-search-row">
-          <input type="search" id="dexSearchInput" class="dex-search" placeholder="Search name (e.g. Goku, Pikachu, John Cena, Vader)..." value="${escapeHTML(this.dexSearch)}" autocomplete="off" />
+          <input type="search" id="dexSearchInput" class="dex-search" placeholder="Search any card (e.g. Goku, Pikachu, John Cena, Vader)..." value="${escapeHTML(this.dexSearch)}" autocomplete="off" />
           <select id="dexSortSelect" class="dex-select" aria-label="Sort cards">
             <option value="OVERALL" ${this.dexSort === "OVERALL" ? "selected" : ""}>SORT: OVERALL ↓</option>
             ${STATS.map((st) => `<option value="${st.key}" ${this.dexSort === st.key ? "selected" : ""}>SORT: ${st.label} ↓</option>`).join("")}
@@ -300,7 +307,6 @@ export class ModalManager {
             const m = UNIVERSE_META[u];
             return `<button type="button" class="dex-chip ${this.dexUnis.has(u) ? "active" : ""}" data-dex-uni="${u}" style="--chip-bg:${m.bg};--chip-fg:${m.color}">${m.label} (${UNIVERSE_COUNTS[u]})</button>`;
           }).join("")}
-          <button type="button" class="dex-chip ${this.dexOnlyUnlocked ? "active" : ""}" id="dexUnlockedToggle">🔓 UNLOCKED ONLY</button>
         </div>
         <div class="dex-count-line" id="dexCountLine"></div>
       </div>
@@ -348,12 +354,6 @@ export class ModalManager {
       });
     });
 
-    this.dexDialog.querySelector("#dexUnlockedToggle")?.addEventListener("click", () => {
-      this.dexOnlyUnlocked = !this.dexOnlyUnlocked;
-      this.syncDexChips();
-      this.applyDexFilter();
-    });
-
     this.dexDialog.querySelector("#dexLoadMoreBtn")?.addEventListener("click", () => this.appendDexBatch());
 
     const scroller = this.dexDialog.querySelector<HTMLElement>("#dexScroll");
@@ -372,15 +372,12 @@ export class ModalManager {
     this.dexDialog.querySelectorAll<HTMLButtonElement>("[data-dex-uni]").forEach((b) => {
       b.classList.toggle("active", this.dexUnis.has(b.dataset.dexUni as Universe));
     });
-    this.dexDialog.querySelector("#dexUnlockedToggle")?.classList.toggle("active", this.dexOnlyUnlocked);
   }
 
   private applyDexFilter(): void {
     const q = this.dexSearch.toLowerCase();
-    const unlocked = this.cb.getUnlocked();
     const list = ROSTER.filter((c) => {
       if (!this.dexUnis.has(c.universe)) return false;
-      if (this.dexOnlyUnlocked && !unlocked.has(c.id)) return false;
       if (q && !c.name.toLowerCase().includes(q) && !c.universe.toLowerCase().includes(q) && !c.alignment.toLowerCase().includes(q)) {
         return false;
       }
@@ -398,7 +395,7 @@ export class ModalManager {
     this.dexShown = 0;
 
     const countEl = this.dexDialog.querySelector("#dexCountLine");
-    if (countEl) countEl.textContent = `Showing ${list.length.toLocaleString()} matching cards`;
+    if (countEl) countEl.textContent = `Showing ${list.length.toLocaleString()} cards (all unlocked)`;
 
     const grid = this.dexDialog.querySelector("#dexGrid");
     if (grid) grid.innerHTML = "";
@@ -421,31 +418,25 @@ export class ModalManager {
       return;
     }
 
-    const unlocked = this.cb.getUnlocked();
-    const holos = this.cb.getHolos();
     const frag = document.createDocumentFragment();
     const wrapper = document.createElement("div");
 
     wrapper.innerHTML = slice
       .map((c, idx) => {
         const meta = UNIVERSE_META[c.universe];
-        const isUnl = unlocked.has(c.id);
-        const isHolo = holos.has(c.id);
         const deferCls = this.dexShown + idx >= 12 ? " dex-deferred" : "";
         return `
-          <article class="dex-card${isHolo ? " is-holo" : ""}${isUnl ? " is-unlocked" : ""}${deferCls}">
+          <article class="dex-card${deferCls}">
             <div class="dex-card-top">
               <div class="dex-art${c.universe === "POKEMON" ? " poke-bg" : ""}">
                 ${portraitImgHTML(c)}
                 <span class="dex-ovr">${c.overall}</span>
-                ${isHolo ? `<span class="dex-holo-badge">✨</span>` : ""}
               </div>
               <div class="dex-meta">
                 <div class="dex-name" title="${escapeHTML(c.name)}">${escapeHTML(c.name)}</div>
                 <div class="dex-tags">
                   <span class="dex-uni" style="background:${meta.bg};color:${meta.color}">${meta.label}</span>
                   <span class="dex-align">${c.alignment}</span>
-                  ${isUnl ? `<span class="dex-unl-dot" title="Pulled in-game">✓</span>` : ""}
                 </div>
                 <div class="dex-threat">THREAT ${c.threatLevel}</div>
               </div>

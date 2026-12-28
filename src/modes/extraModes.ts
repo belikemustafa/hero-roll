@@ -543,6 +543,7 @@ export class ExtraModesController {
                   ${heroCardHTML(st.current, {
                     size: "md",
                     isHolo: st.holoIds.has(st.current.id),
+                    neutral: this.host.getSettings().hideRarityInBlind,
                   })}
                   <div class="crew-draw-meta">
                     <div class="action-ribbon">LOCK ${escapeHTML(st.current.name)} INTO A SURVIVAL ROLE!</div>
@@ -819,8 +820,7 @@ export class ExtraModesController {
                   ${heroCardHTML(c, {
                     size: "lg",
                     topRightPill: pill,
-                    hideTierTag: !revealed,
-                    extraClass: !revealed ? "tier-neutral" : "",
+                    neutral: !revealed && this.host.getSettings().hideRarityInBlind,
                   })}
                 </button>`;
             })

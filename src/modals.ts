@@ -108,6 +108,10 @@ export class ModalManager {
               <span>✨ HOLO &amp; RARITY FX<small>Hybrid Comic + Holo foil sweeps, 3D tilt, sparks &amp; auras</small></span>
               <span class="set-pill">${s.holoEnabled ? "ON" : "OFF"}</span>
             </button>
+            <button type="button" class="set-toggle" data-toggle="hideRarityInBlind" aria-pressed="${s.hideRarityInBlind}">
+              <span>🙈 HIDE RARITY IN BLIND MODES<small>No glow, foil, badges, or tilt hints while picking blindly</small></span>
+              <span class="set-pill">${s.hideRarityInBlind ? "ON" : "OFF"}</span>
+            </button>
             <button type="button" class="set-toggle" data-toggle="sfxEnabled" aria-pressed="${s.sfxEnabled}">
               <span>🔊 CARD FOLEY SOUND FX<small>Crisp tactile cardstock snaps &amp; table slaps</small></span>
               <span class="set-pill">${s.sfxEnabled ? "ON" : "OFF"}</span>

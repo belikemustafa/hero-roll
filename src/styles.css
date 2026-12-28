@@ -2241,16 +2241,18 @@ dialog::backdrop {
   color: #09090b;
 }
 
-/* Neutral override (used in Spot the Fraud before answering so rarity doesn't spoil answer) */
+/* Neutral override for blind modes (no tier border, glow, foil, badge, or tilt hints) */
 .hcard.tier-neutral {
-  background: #27272a !important;
-  animation: none !important;
-  box-shadow: 5px 5px 0 var(--ink) !important;
+  background: #27272a;
+}
+.hcard.tier-neutral:not(.spinning):not(.snap-in) {
+  animation: none;
+  box-shadow: 5px 5px 0 var(--ink);
 }
 .hcard.tier-neutral .hcard-footer {
-  background: var(--paper) !important;
-  color: var(--ink) !important;
-  animation: none !important;
+  background: var(--paper);
+  color: var(--ink);
+  animation: none;
 }
 .hcard.tier-neutral .tier-sweep,
 .hcard.tier-neutral .tier-sunburst,

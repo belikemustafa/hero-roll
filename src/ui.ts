@@ -69,27 +69,30 @@ export function heroCardHTML(
     extraClass?: string;
     subline?: string;
     hideTierTag?: boolean;
+    neutral?: boolean;
   } = {}
 ): string {
   const size = opts.size ?? "lg";
+  const isNeutral = Boolean(opts.neutral);
   const tier = getCardTier(c.overall);
   const spin = opts.spinning ? " spinning" : "";
   const extra = opts.extraClass ? ` ${opts.extraClass}` : "";
   const frameId = opts.frameId ? ` id="${opts.frameId}"` : "";
   const nameId = opts.nameId ? ` id="${opts.nameId}"` : "";
   const pokeClass = c.universe === "POKEMON" ? " poke-bg" : "";
-  const fxDisabled = document.documentElement.dataset.holoFx === "off";
+  const fxDisabled = isNeutral || document.documentElement.dataset.holoFx === "off";
 
   const showSweep = !fxDisabled && (tier.id === "epic" || tier.id === "legendary" || tier.id === "mythic");
   const showBurst = !fxDisabled && tier.id === "mythic";
   const showSparks = !fxDisabled && tier.id === "mythic";
   const showTilt = !fxDisabled && (tier.id === "epic" || tier.id === "legendary" || tier.id === "mythic");
-  const tierTag = !opts.hideTierTag && (tier.id === "legendary" || tier.id === "mythic")
+  const tierTag = !isNeutral && !opts.hideTierTag && (tier.id === "legendary" || tier.id === "mythic")
     ? `<span class="tier-ribbon-tag tier-tag-${tier.id}">${tier.shortTag}</span>`
     : "";
+  const tierCls = isNeutral ? "tier-neutral" : `tier-${tier.id}`;
 
   return `
-    <div${frameId} class="hcard hcard-${size} tier-${tier.id}${spin}${extra}"${showTilt ? ' data-holo-tilt="1"' : ""}>
+    <div${frameId} class="hcard hcard-${size} ${tierCls}${spin}${extra}"${showTilt ? ' data-holo-tilt="1"' : ""}>
       <div class="hcard-inner">
         <div class="hcard-art${pokeClass}">
           ${showBurst ? `<div class="tier-sunburst" aria-hidden="true"></div>` : ""}

@@ -104,5 +104,6 @@ export interface AppSettings {
   dailyMode: boolean;
   twoPlayerMode: boolean;
   holoEnabled: boolean;
+  hideRarityInBlind: boolean;
   sfxEnabled: boolean;
 }

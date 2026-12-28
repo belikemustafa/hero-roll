@@ -19,6 +19,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   dailyMode: false,
   twoPlayerMode: false,
   holoEnabled: true,
+  hideRarityInBlind: true,
   sfxEnabled: true,
 };
 
@@ -50,6 +51,7 @@ export function loadSettings(): AppSettings {
       dailyMode: Boolean(parsed.dailyMode),
       twoPlayerMode: Boolean(parsed.twoPlayerMode),
       holoEnabled: typeof parsed.holoEnabled === "boolean" ? parsed.holoEnabled : true,
+      hideRarityInBlind: typeof parsed.hideRarityInBlind === "boolean" ? parsed.hideRarityInBlind : true,
       sfxEnabled: typeof parsed.sfxEnabled === "boolean" ? parsed.sfxEnabled : true,
     };
   } catch {

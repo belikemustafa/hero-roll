@@ -1121,6 +1121,7 @@ function renderKPMode(): void {
       ${heroCardHTML(kpState.current, {
         size: "xl",
         isHolo: isHoloCard(kpState.current.id),
+        neutral: kpState.subMode === "blind" && settings.hideRarityInBlind,
         spinning: kpState.subMode === "roulette" || kpState.spinning,
         frameId: "kp-roulette-frame",
         imgId: "kp-roulette-img",
@@ -1372,9 +1373,10 @@ function renderRankMode(): void {
     : "";
 
   const sizeToggleHTML = `
-    <div class="rank-size-bar" role="group" aria-label="Blind rank slot count">
+    <div class="rank-size-bar" role="group" aria-label="Blind rank controls">
       <button type="button" class="size-pill" data-rank-size="5" aria-pressed="${rankState.size === 5}">RANK 5</button>
       <button type="button" class="size-pill" data-rank-size="10" aria-pressed="${rankState.size === 10}">RANK 10</button>
+      <button type="button" class="size-pill" id="rankBlindFxToggle" aria-pressed="${settings.hideRarityInBlind}" title="Toggle rarity animations and glow hints in blind modes">${settings.hideRarityInBlind ? "🙈 HIDE TIERS" : "✨ SHOW TIERS"}</button>
     </div>`;
 
   const titleText = rankState.isStatMode
@@ -1399,6 +1401,7 @@ function renderRankMode(): void {
       ${heroCardHTML(rankState.current, {
         size: isTen ? "md" : "lg",
         isHolo: isHoloCard(rankState.current.id),
+        neutral: settings.hideRarityInBlind,
         spinning: rankState.spinning,
         frameId: "rank-draw-frame",
         imgId: "rank-draw-img",
@@ -1436,6 +1439,13 @@ function renderRankMode(): void {
       startNewRankGame(rankState.isStatMode, true);
     })
   );
+  document.getElementById("rankBlindFxToggle")?.addEventListener("click", () => {
+    settings.hideRarityInBlind = !settings.hideRarityInBlind;
+    saveSettings(settings);
+    sound.click();
+    showToast(settings.hideRarityInBlind ? "🙈 Rarity FX hidden in blind modes" : "✨ Rarity FX shown in blind modes");
+    render();
+  });
   stageMount.querySelectorAll<HTMLButtonElement>("[data-sr-stat]").forEach((btn) =>
     btn.addEventListener("click", () => {
       const sk = btn.dataset.srStat as StatKey;

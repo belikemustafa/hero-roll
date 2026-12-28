@@ -1249,15 +1249,17 @@ function renderRankMode(): void {
       </div>`;
   } else {
     rightHTML = `
-      <div class="action-ribbon">BLIND RANK 1 (STRONGEST) → 5 (WEAKEST)</div>
-      <div id="rank-draw-frame" class="kp-roulette-card ${rankState.spinning ? "spinning" : ""}" style="cursor:default">
+      <div id="rank-draw-frame" class="kp-roulette-card rank-draw-card ${rankState.spinning ? "spinning" : ""}" style="cursor:default">
         <img id="rank-draw-img" src="${rankState.current.portrait}" alt="${rankState.current.name}" />
         ${uniBadgeHTML(rankState.current, "rank-draw-uni")}
         <div id="rank-draw-name" class="card-nameplate">${rankState.current.name}</div>
       </div>
-      <button type="button" id="rankSkipBtn" class="comic-cta secondary" ${rankState.skipsLeft <= 0 || rankState.spinning ? "disabled" : ""}>
-        ⏭️ SKIP (${rankState.skipsLeft} LEFT)
-      </button>`;
+      <div class="rank-right-meta">
+        <div class="action-ribbon rank-ribbon">BLIND RANK 1 (STRONGEST) → 5 (WEAKEST)</div>
+        <button type="button" id="rankSkipBtn" class="comic-cta secondary rank-skip-btn" ${rankState.skipsLeft <= 0 || rankState.spinning ? "disabled" : ""}>
+          ⏭️ SKIP (${rankState.skipsLeft} LEFT)
+        </button>
+      </div>`;
   }
 
   stageMount.innerHTML = `
@@ -1457,7 +1459,7 @@ function switchUniverse(uni: UniverseFilter): void {
   });
   sound.reroll();
   fx.boostSpeed(0.09);
-  const label = uni === "ALL" ? "ALL 150 (MARVEL + DC + ANIME)" : `${uni} (50 CHARACTERS)`;
+  const label = uni === "ALL" ? "ALL 300 (MARVEL + DC + ANIME)" : `${uni} (100 CHARACTERS)`;
   showToast(`Roster: ${label}`);
 
   // Reset every mode cleanly to the newly selected universe pool

@@ -1,6 +1,6 @@
 # HERO ROLL
 
-Zero-scroll, single-screen living comic-book randomizer arcade for **Dracs Apps** featuring **150 iconic main characters** (**50 Marvel**, **50 DC**, **50 Anime**), 5 instant game modes, custom canvas speedlines, particle bursts, flying card animations, and Web Audio comic SFX.
+Zero-scroll, single-screen living comic-book randomizer arcade for **Dracs Apps** featuring **300 iconic main characters** (**100 Marvel**, **100 DC**, **100 Anime**), 5 instant game modes, custom canvas speedlines, particle bursts, flying card animations, and Web Audio comic SFX.
 
 ## 5 Game Modes
 
@@ -12,5 +12,5 @@ Zero-scroll, single-screen living comic-book randomizer arcade for **Dracs Apps*
 
 ## Roster Packs
 
-- **ALL · 150** — Full multiverse crossover (Marvel + DC + Anime)
-- **MARVEL · 50** / **DC · 50** / **ANIME · 50**
+- **ALL · 300** — Full multiverse crossover (Marvel + DC + Anime)
+- **MARVEL · 100** / **DC · 100** / **ANIME · 100**

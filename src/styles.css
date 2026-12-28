@@ -1147,41 +1147,51 @@ a:focus-visible {
 
 @container stage (inline-size < 680px) {
   .rank-game {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     align-items: stretch;
     gap: 0.45rem;
+    overflow: hidden;
   }
   .rank-right {
     order: -1;
     flex-direction: row;
     align-items: center;
-    justify-content: center;
-    gap: 0.65rem;
+    justify-content: flex-start;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    gap: 0.6rem;
     padding-block-start: 0.1rem;
   }
   .rank-draw-card {
-    inline-size: clamp(92px, 16dvh, 128px);
+    inline-size: clamp(92px, 25cqi, 124px);
     border-width: 4px;
-    box-shadow: 5px 5px 0 var(--ink);
+    box-shadow: 4px 4px 0 var(--ink);
     flex: none;
   }
   .rank-right-meta {
-    flex: 1;
+    flex: 1 1 0;
     min-inline-size: 0;
+    max-inline-size: 100%;
     align-items: stretch;
     gap: 0.4rem;
   }
   .rank-ribbon {
-    font-size: clamp(0.76rem, 3.1cqi, 0.98rem);
-    padding: 0.22rem 0.5rem;
+    white-space: normal;
+    line-height: 1.15;
+    max-inline-size: 100%;
+    font-size: clamp(0.78rem, 3.4cqi, 0.96rem);
+    padding: 0.28rem 0.55rem;
     text-align: center;
-    transform: rotate(-0.8deg);
+    transform: rotate(-0.5deg);
   }
   .rank-skip-btn {
+    inline-size: 100%;
     min-block-size: 40px;
-    padding: 0.32rem 0.65rem;
+    padding: 0.32rem 0.55rem;
     font-size: 0.95rem;
+    white-space: nowrap;
   }
   .rank-right .outcome-banner {
     inline-size: 100%;
@@ -1409,7 +1419,7 @@ a:focus-visible {
 
 .fighter-card {
   position: relative;
-  inline-size: clamp(132px, 27dvh, 225px);
+  inline-size: min(37cqi, clamp(104px, 24dvh, 220px));
   aspect-ratio: 1 / 1;
   border: 5px solid var(--ink);
   border-radius: 9px;

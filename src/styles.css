@@ -2132,3 +2132,231 @@ dialog::backdrop {
   .bopt-name { font-size: 0.7rem; }
   .bopt-stat { display: none; }
 }
+
+/* =========================================================
+   OPTION E — HYBRID COMIC + HOLO 5-TIER RARITY VISUAL SYSTEM
+   Common (55–69) -> Rare Silver (70–79) -> Epic Prism (80–89)
+   -> Legendary ★ Gold (90–94) -> Mythic ✨ Cosmic Rainbow (95–100)
+========================================================= */
+@keyframes optionEBorderShift {
+  0% { background-position: 0% 50%; }
+  50% { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+@keyframes optionEFoilSweep {
+  0% { transform: translateX(-145%) skewX(-22deg); }
+  52%, 100% { transform: translateX(185%) skewX(-22deg); }
+}
+@keyframes optionEAuraPulse {
+  0%, 100% { box-shadow: var(--e-aura-lo), 5px 5px 0 var(--ink); }
+  50% { box-shadow: var(--e-aura-hi), 6px 6px 0 var(--ink); }
+}
+@keyframes optionESunburstSpin {
+  from { transform: translate(-50%, -50%) rotate(0deg); }
+  to { transform: translate(-50%, -50%) rotate(360deg); }
+}
+@keyframes optionESparkFloat {
+  0% { transform: translateY(10px) scale(0.4); opacity: 0; }
+  35% { opacity: 1; }
+  100% { transform: translateY(-42px) scale(1.1); opacity: 0; }
+}
+
+/* Rebuild .hcard outer shell as a metallic/holo rarity frame around .hcard-inner */
+.hcard {
+  padding: 4px;
+  border: 2.5px solid var(--ink);
+  border-radius: 12px;
+  background: #27272a;
+  box-shadow: 5px 5px 0 var(--ink);
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+.hcard-inner {
+  display: flex;
+  flex-direction: column;
+  inline-size: 100%;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--ink);
+}
+
+/* Tier 1: COMMON (55–69) — clean matte cardstock so higher tiers POP */
+.hcard.tier-common {
+  background: #3f3f46;
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.hcard.tier-common .hcard-footer {
+  background: #e7e5e4;
+  color: #18181b;
+}
+
+/* Tier 2: RARE (70–79) — brushed metallic silver frame */
+.hcard.tier-rare {
+  background: linear-gradient(135deg, #f8fafc 0%, #94a3b8 38%, #e2e8f0 68%, #475569 100%);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.hcard.tier-rare .hcard-footer {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+/* Tier 3: EPIC (80–89) — animated iridescent purple/cyan prism frame */
+.hcard.tier-epic {
+  background: linear-gradient(135deg, #c084fc, #38bdf8, #a855f7, #ec4899, #c084fc);
+  background-size: 230% 230%;
+  animation: optionEBorderShift 4.5s ease infinite;
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.5), 5px 5px 0 var(--ink);
+}
+.hcard.tier-epic .hcard-footer {
+  background: #f5f3ff;
+  color: #2e1065;
+}
+
+/* Tier 4: LEGENDARY (90–94) — animated molten 24K gold + warm glow */
+.hcard.tier-legendary {
+  --e-aura-lo: 0 0 14px rgba(250, 204, 21, 0.5);
+  --e-aura-hi: 0 0 28px rgba(250, 204, 21, 0.92);
+  background: linear-gradient(135deg, #fef08a, #eab308, #b45309, #fde047, #ca8a04);
+  background-size: 240% 240%;
+  animation: optionEBorderShift 3.6s ease infinite, optionEAuraPulse 2.4s ease-in-out infinite;
+}
+.hcard.tier-legendary .hcard-footer {
+  background: linear-gradient(90deg, #fde68a, #fef9c3, #fde68a);
+  color: #09090b;
+}
+
+/* Tier 5: MYTHIC (95–100) — full cosmic rainbow holo + sunburst + floating sparks */
+.hcard.tier-mythic {
+  --e-aura-lo: 0 0 18px rgba(244, 63, 94, 0.6);
+  --e-aura-hi: 0 0 36px rgba(250, 204, 21, 0.96);
+  background: linear-gradient(125deg, #facc15, #f43f5e, #a855f7, #38bdf8, #22c55e, #facc15);
+  background-size: 280% 280%;
+  animation: optionEBorderShift 2.8s linear infinite, optionEAuraPulse 2s ease-in-out infinite;
+}
+.hcard.tier-mythic .hcard-footer {
+  background: linear-gradient(90deg, #fcd34d, #fef08a, #f9a8d4, #fef08a, #fcd34d);
+  background-size: 220% 100%;
+  animation: optionEBorderShift 3.4s linear infinite;
+  color: #09090b;
+}
+
+/* Neutral override (used in Spot the Fraud before answering so rarity doesn't spoil answer) */
+.hcard.tier-neutral {
+  background: #27272a !important;
+  animation: none !important;
+  box-shadow: 5px 5px 0 var(--ink) !important;
+}
+.hcard.tier-neutral .hcard-footer {
+  background: var(--paper) !important;
+  color: var(--ink) !important;
+  animation: none !important;
+}
+.hcard.tier-neutral .tier-sweep,
+.hcard.tier-neutral .tier-sunburst,
+.hcard.tier-neutral .tier-spark,
+.hcard.tier-neutral .tier-foil-glint {
+  display: none !important;
+}
+
+/* Internal Option E FX Layers */
+.tier-sweep {
+  position: absolute;
+  inset: -20%;
+  inline-size: 52%;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.52), transparent);
+  animation: optionEFoilSweep 3s ease-in-out infinite;
+}
+.tier-sunburst {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-start: 50%;
+  inline-size: 190%;
+  block-size: 190%;
+  z-index: 0;
+  pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(250, 204, 21, 0.25) 0deg 12deg, transparent 12deg 24deg);
+  animation: optionESunburstSpin 16s linear infinite;
+}
+.hcard-art img { position: relative; z-index: 1; }
+.tier-foil-glint {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  mix-blend-mode: color-dodge;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+}
+.tier-spark {
+  position: absolute;
+  z-index: 3;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 999px;
+  background: #fde047;
+  box-shadow: 0 0 8px #fde047;
+  pointer-events: none;
+  animation: optionESparkFloat 2.1s ease-out infinite;
+}
+
+.tier-ribbon-tag {
+  position: absolute;
+  inset-block-end: 4px;
+  inset-inline-start: 4px;
+  z-index: 4;
+  border: 2px solid var(--ink);
+  border-radius: 4px;
+  padding: 0.03rem 0.3rem;
+  font-family: var(--font-comic);
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.tier-tag-legendary { background: #facc15; color: #09090b; }
+.tier-tag-mythic { background: linear-gradient(90deg, #fde047, #f472b6, #7dd3fc); color: #09090b; }
+
+/* Respect Holo FX OFF setting cleanly */
+html[data-holo-fx="off"] .hcard {
+  animation: none !important;
+}
+html[data-holo-fx="off"] .tier-sweep,
+html[data-holo-fx="off"] .tier-sunburst,
+html[data-holo-fx="off"] .tier-spark,
+html[data-holo-fx="off"] .tier-foil-glint {
+  display: none !important;
+}
+
+/* Option E rarity tint on filled 7-Stat Roll slots */
+.stat-slot.filled.slot-tier-rare { border-color: #cbd5e1; }
+.stat-slot.filled.slot-tier-epic { border-color: #c084fc; box-shadow: 0 0 12px rgba(192, 132, 252, 0.55), 4px 4px 0 var(--ink); }
+.stat-slot.filled.slot-tier-legendary { border-color: #facc15; box-shadow: 0 0 16px rgba(250, 204, 21, 0.72), 4px 4px 0 var(--ink); }
+.stat-slot.filled.slot-tier-legendary .slot-footer-name { background: #fde68a; }
+.stat-slot.filled.slot-tier-mythic { border-color: #f43f5e; box-shadow: 0 0 20px rgba(244, 63, 94, 0.75), 4px 4px 0 var(--ink); }
+.stat-slot.filled.slot-tier-mythic .slot-footer-name { background: linear-gradient(90deg, #fcd34d, #fef08a, #f9a8d4); }
+
+/* Option E rarity binder styling in View All Cards & Stats (Card Dex) */
+.dex-card.dex-tier-common { border-color: #3f3f46; }
+.dex-card.dex-tier-rare { border-color: #94a3b8; }
+.dex-card.dex-tier-epic { border-color: #a855f7; box-shadow: 0 0 12px rgba(168, 85, 247, 0.35), 4px 4px 0 var(--ink); }
+.dex-card.dex-tier-legendary { border-color: #facc15; background: linear-gradient(160deg, #1e293b 65%, rgba(234, 179, 8, 0.22)); box-shadow: 0 0 14px rgba(250, 204, 21, 0.45), 4px 4px 0 var(--ink); }
+.dex-card.dex-tier-mythic { border-color: #f43f5e; background: linear-gradient(145deg, #1e1b4b 45%, rgba(244, 63, 94, 0.26) 80%, rgba(250, 204, 21, 0.24)); box-shadow: 0 0 18px rgba(244, 63, 94, 0.5), 4px 4px 0 var(--ink); }
+
+.dex-tier-pill {
+  padding: 0.04rem 0.34rem;
+  border-radius: 4px;
+  border: 1.5px solid var(--ink);
+  font-family: var(--font-comic);
+  font-size: 0.68rem;
+  letter-spacing: 0.05em;
+}
+.tier-pill-common { background: #52525b; color: #f4f4f5; }
+.tier-pill-rare { background: #cbd5e1; color: #09090b; }
+.tier-pill-epic { background: #a855f7; color: #fff; }
+.tier-pill-legendary { background: #facc15; color: #09090b; }
+.tier-pill-mythic { background: linear-gradient(90deg, #fde047, #f472b6, #7dd3fc); color: #09090b; }
+
+@media (prefers-reduced-motion: reduce) {
+  .hcard, .hcard-footer, .tier-sweep, .tier-sunburst, .tier-spark { animation: none !important; }
+}

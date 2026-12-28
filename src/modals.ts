@@ -13,7 +13,7 @@ import {
   type StatKey,
   type Universe,
 } from "./types";
-import { attachDialogLightDismiss, escapeHTML, portraitImgHTML } from "./ui";
+import { attachDialogLightDismiss, escapeHTML, getCardTier, portraitImgHTML } from "./ui";
 
 export interface ModalCallbacks {
   getSettings: () => AppSettings;
@@ -105,7 +105,7 @@ export class ModalManager {
               <span class="set-pill">${s.balancedMix ? "ON" : "OFF"}</span>
             </button>
             <button type="button" class="set-toggle" data-toggle="holoEnabled" aria-pressed="${s.holoEnabled}">
-              <span>✨ HOLO GOLD FOIL PULLS<small>Rare 1-in-20 golden shimmer pulls</small></span>
+              <span>✨ HOLO &amp; RARITY FX<small>Hybrid Comic + Holo foil sweeps, 3D tilt, sparks &amp; auras</small></span>
               <span class="set-pill">${s.holoEnabled ? "ON" : "OFF"}</span>
             </button>
             <button type="button" class="set-toggle" data-toggle="sfxEnabled" aria-pressed="${s.sfxEnabled}">
@@ -424,9 +424,10 @@ export class ModalManager {
     wrapper.innerHTML = slice
       .map((c, idx) => {
         const meta = UNIVERSE_META[c.universe];
+        const tier = getCardTier(c.overall);
         const deferCls = this.dexShown + idx >= 12 ? " dex-deferred" : "";
         return `
-          <article class="dex-card${deferCls}">
+          <article class="dex-card dex-tier-${tier.id}${deferCls}">
             <div class="dex-card-top">
               <div class="dex-art${c.universe === "POKEMON" ? " poke-bg" : ""}">
                 ${portraitImgHTML(c)}
@@ -436,6 +437,7 @@ export class ModalManager {
                 <div class="dex-name" title="${escapeHTML(c.name)}">${escapeHTML(c.name)}</div>
                 <div class="dex-tags">
                   <span class="dex-uni" style="background:${meta.bg};color:${meta.color}">${meta.label}</span>
+                  <span class="dex-tier-pill tier-pill-${tier.id}">${tier.shortTag || tier.label}</span>
                   <span class="dex-align">${c.alignment}</span>
                 </div>
                 <div class="dex-threat">THREAT ${c.threatLevel}</div>

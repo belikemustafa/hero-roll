@@ -33,7 +33,7 @@ import {
   type GameMode,
   type KPVerdictMode,
 } from "./types";
-import { copyToClipboard, escapeHTML, heroCardHTML, portraitImgHTML } from "./ui";
+import { copyToClipboard, escapeHTML, getCardTier, heroCardHTML, initHoloTiltDelegation, portraitImgHTML } from "./ui";
 
 type KPSubMode = "roulette" | "blind";
 
@@ -80,6 +80,8 @@ const sound = {
 
 let settings: AppSettings = loadSettings();
 sound.syncMute(settings.sfxEnabled);
+document.documentElement.dataset.holoFx = settings.holoEnabled ? "on" : "off";
+initHoloTiltDelegation();
 
 let records: PlayerRecords = loadRecords();
 
@@ -135,9 +137,8 @@ function getRoundRng(salt: string): RngFn {
 }
 
 function rollHolo(c: Character): boolean {
-  if (settings.holoEnabled && Math.random() < 0.05) {
+  if (settings.holoEnabled && c.overall >= 95) {
     sessionHoloIds.add(c.id);
-    fx.popWord(window.innerWidth * 0.5, window.innerHeight * 0.25, "✨ HOLO GOLD!", "#facc15", c.name);
     return true;
   }
   return false;
@@ -287,6 +288,7 @@ const modals = new ModalManager({
   updateSettings: (patch, resetRound = false) => {
     settings = { ...settings, ...patch };
     sound.syncMute(settings.sfxEnabled);
+    document.documentElement.dataset.holoFx = settings.holoEnabled ? "on" : "off";
     saveSettings(settings);
     renderHeaderBars();
     if (resetRound) {
@@ -614,12 +616,13 @@ function renderStatMode(): void {
         const c = statState.assigned[s.key];
         const slam = statState.justSlammedStat === s.key ? "slam" : "";
         const lit = statState.tallyActiveStat === s.key ? "tally-lit" : "";
+        const tierCls = c ? `slot-tier-${getCardTier(c.overall).id}` : "";
         return `
           <div class="stat-col">
             <div class="stat-col-label" style="--stat-c:${s.color}">${s.short}</div>
             <button
               type="button"
-              class="stat-slot ${c ? "filled" : "open"} ${slam} ${lit}"
+              class="stat-slot ${c ? `filled ${tierCls}` : "open"} ${slam} ${lit}"
               data-stat-slot="${s.key}"
               ${c || statState.spinning || statState.tallying || statState.complete ? "disabled" : ""}
             >

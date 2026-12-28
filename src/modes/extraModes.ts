@@ -818,8 +818,9 @@ export class ExtraModesController {
                 >
                   ${heroCardHTML(c, {
                     size: "lg",
-                    isHolo: st.holoIds.has(c.id),
                     topRightPill: pill,
+                    hideTierTag: !revealed,
+                    extraClass: !revealed ? "tier-neutral" : "",
                   })}
                 </button>`;
             })

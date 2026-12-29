@@ -113,6 +113,65 @@ export function heroCardHTML(
   `;
 }
 
+/**
+ * Option C Flush Banner Card:
+ * Big unobstructed square portrait on the left + category/tier badges, bold name,
+ * subtitle, and action slot cleanly stacked on the right (zero overlays on face).
+ */
+export function heroBannerCardHTML(
+  c: Character,
+  opts: {
+    neutral?: boolean;
+    spinning?: boolean;
+    frameId?: string;
+    imgId?: string;
+    nameId?: string;
+    uniId?: string;
+    subline?: string;
+    actionHTML?: string;
+  } = {}
+): string {
+  const isNeutral = Boolean(opts.neutral);
+  const tier = getCardTier(c.overall);
+  const spin = opts.spinning ? " spinning" : "";
+  const frameId = opts.frameId ? ` id="${opts.frameId}"` : "";
+  const nameId = opts.nameId ? ` id="${opts.nameId}"` : "";
+  const pokeClass = c.universe === "POKEMON" ? " poke-bg" : "";
+  const fxDisabled = isNeutral || document.documentElement.dataset.holoFx === "off";
+
+  const showSweep = !fxDisabled && (tier.id === "epic" || tier.id === "legendary" || tier.id === "mythic");
+  const showBurst = !fxDisabled && tier.id === "mythic";
+  const showSparks = !fxDisabled && tier.id === "mythic";
+  const showTilt = !fxDisabled && (tier.id === "epic" || tier.id === "legendary" || tier.id === "mythic");
+  const tierTag = !isNeutral && (tier.id === "legendary" || tier.id === "mythic")
+    ? `<span class="tier-ribbon-tag inline-tier-tag tier-tag-${tier.id}">${tier.shortTag}</span>`
+    : "";
+  const tierCls = isNeutral ? "tier-neutral" : `tier-${tier.id}`;
+
+  return `
+    <div${frameId} class="hcard rank-banner-card ${tierCls}${spin}"${showTilt ? ' data-holo-tilt="1"' : ""}>
+      <div class="rank-banner-inner">
+        <div class="rank-banner-art${pokeClass}">
+          ${showBurst ? `<div class="tier-sunburst" aria-hidden="true"></div>` : ""}
+          ${portraitImgHTML(c, opts.imgId ?? "")}
+          ${showSweep ? `<div class="tier-sweep" aria-hidden="true"></div>` : ""}
+          ${showSparks ? mythicSparksHTML() : ""}
+          ${showTilt ? `<div class="tier-foil-glint" aria-hidden="true"></div>` : ""}
+        </div>
+        <div class="rank-banner-body">
+          <div class="rank-banner-badges">
+            ${uniBadgeHTML(c, opts.uniId ?? "")}
+            ${tierTag}
+          </div>
+          <div${nameId} class="rank-banner-name" title="${escapeHTML(c.name)}">${escapeHTML(c.name)}</div>
+          ${opts.subline ? `<div class="rank-banner-sub">${opts.subline}</div>` : ""}
+          ${opts.actionHTML ?? ""}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
 /** Global delegated 3D tilt + specular foil light tracking for Epic/Legendary/Mythic cards. */
 let tiltBound = false;
 export function initHoloTiltDelegation(): void {

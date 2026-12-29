@@ -33,7 +33,9 @@ import {
   type GameMode,
   type KPVerdictMode,
 } from "./types";
-import { copyToClipboard, escapeHTML, getCardTier, heroCardHTML, initHoloTiltDelegation, portraitImgHTML } from "./ui";
+import { copyToClipboard, escapeHTML, getCardTier, heroBannerCardHTML, heroCardHTML, initHoloTiltDelegation, portraitImgHTML } from "./ui";
+
+const staleModes = new Set<GameMode>();
 
 type KPSubMode = "roulette" | "blind";
 
@@ -1379,9 +1381,9 @@ function renderRankMode(): void {
       <button type="button" class="size-pill" id="rankBlindFxToggle" aria-pressed="${settings.hideRarityInBlind}" title="Toggle rarity animations and glow hints in blind modes">${settings.hideRarityInBlind ? "🙈 HIDE TIERS" : "✨ SHOW TIERS"}</button>
     </div>`;
 
-  const titleText = rankState.isStatMode
-    ? `RANK BY ${statDef.label} (1 BEST → ${rankState.size} LOWEST)`
-    : `BLIND RANK 1 (STRONGEST) → ${rankState.size} (WEAKEST)`;
+  const shortGoal = rankState.isStatMode
+    ? `RANK BY ${statDef.label} (#1 BEST → #${rankState.size})`
+    : `RANK #1 STRONGEST → #${rankState.size} WEAKEST`;
 
   let rightHTML = "";
   if (rankState.complete) {
@@ -1397,24 +1399,24 @@ function renderRankMode(): void {
         </div>
       </div>`;
   } else {
+    const skipBtnHTML = `
+      <button type="button" id="rankSkipBtn" class="comic-cta secondary rank-skip-btn" ${rankState.skipsLeft <= 0 || rankState.spinning ? "disabled" : ""}>
+        ⏭️ SKIP (${rankState.skipsLeft} LEFT)
+      </button>`;
     rightHTML = `
-      ${heroCardHTML(rankState.current, {
-        size: isTen ? "md" : "lg",
-        isHolo: isHoloCard(rankState.current.id),
+      ${heroBannerCardHTML(rankState.current, {
         neutral: settings.hideRarityInBlind,
         spinning: rankState.spinning,
         frameId: "rank-draw-frame",
         imgId: "rank-draw-img",
         nameId: "rank-draw-name",
         uniId: "rank-draw-uni",
+        subline: shortGoal,
+        actionHTML: skipBtnHTML,
       })}
       <div class="rank-right-meta">
         ${sizeToggleHTML}
         ${statSelectorHTML}
-        <div class="action-ribbon rank-ribbon">${titleText}</div>
-        <button type="button" id="rankSkipBtn" class="comic-cta secondary rank-skip-btn" ${rankState.skipsLeft <= 0 || rankState.spinning ? "disabled" : ""}>
-          ⏭️ SKIP (${rankState.skipsLeft} LEFT)
-        </button>
       </div>`;
   }
 
@@ -1533,7 +1535,11 @@ function render(): void {
 
 function restartActiveMode(forceNew: boolean): void {
   stopAllTimers();
-  if (forceNew) extraModes.resetAll();
+  if (forceNew) {
+    extraModes.resetAll();
+    (["stat", "kp", "rank", "statrank"] as GameMode[]).forEach((m) => staleModes.add(m));
+  }
+  staleModes.delete(activeMode);
   if (activeMode === "stat") startNewStatGame(false);
   else if (activeMode === "kp") startNewKPGame(kpState.subMode);
   else if (activeMode === "rank") startNewRankGame(false, false);
@@ -1552,11 +1558,18 @@ function switchMode(mode: GameMode): void {
   initTwoPForCurrentMode();
   renderHeaderBars();
 
-  if (mode === "rank") startNewRankGame(false, false);
+  const wasStale = staleModes.delete(mode);
+  if (mode === "stat") {
+    if (wasStale) startNewStatGame(false);
+    else render();
+  } else if (mode === "rank") startNewRankGame(false, false);
   else if (mode === "statrank") startNewRankGame(true, false);
   else if (mode === "kp") {
-    render();
-    if (!kpState.complete && !kpState.clashing && kpState.subMode === "roulette") startKPRouletteLoop();
+    if (wasStale) startNewKPGame(kpState.subMode);
+    else {
+      render();
+      if (!kpState.complete && !kpState.clashing && kpState.subMode === "roulette") startKPRouletteLoop();
+    }
   } else {
     render();
   }

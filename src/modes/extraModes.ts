@@ -1,6 +1,6 @@
 import { drawDeck, type RngFn } from "../roster";
 import type { AppSettings, Character, StatKey } from "../types";
-import { escapeHTML, heroCardHTML, portraitImgHTML } from "../ui";
+import { escapeHTML, getCardTier, heroCardHTML, portraitImgHTML } from "../ui";
 
 export interface ModeHost {
   stageMount: HTMLElement;
@@ -59,18 +59,22 @@ interface BudgetOption {
 
 interface BudgetClashRow {
   role: BudgetRoleDef;
-  mine: BudgetOption;
-  rival: BudgetOption;
-  myScore: number;
-  rivalScore: number;
-  won: boolean;
+  p1: BudgetOption;
+  p2: BudgetOption;
+  p1Score: number;
+  p2Score: number;
+  winner: "p1" | "p2" | "tie";
 }
 
 interface BudgetState {
   rows: BudgetOption[][]; // 5 roles x 3 price tiers ($5, $3, $1)
-  picks: (number | null)[]; // chosen col index (0=$5, 1=$3, 2=$1) per role
-  rivalPicks: BudgetOption[]; // rival $15 squad (same $15 budget!)
-  phase: "draft" | "clashing" | "done";
+  picks: (number | null)[]; // active drafter's chosen col index per role
+  p1LockedPicks: (number | null)[] | null; // saved privately once P1 locks in 2P mode
+  rivalPicks: BudgetOption[]; // rival $15 squad (VS CPU mode)
+  is2P: boolean; // 🤖 VS CPU vs 👥 2P PASS & PLAY
+  viewMode: "focus" | "grid"; // Option D role-by-role focus draft vs All-15 grid
+  activeRoleIdx: number; // 0..4 currently focused role
+  phase: "p1_draft" | "handoff" | "p2_draft" | "clashing" | "done";
   clashRows: BudgetClashRow[];
   holoIds: Set<string>;
 }
@@ -155,23 +159,24 @@ export class ExtraModesController {
   }
 
   // =======================================================================
-  // MODE: $15 DREAM TEAM (5 REQUIRED ROLES · $5 / $3 / $1 PER ROLE)
+  // MODE: $15 DREAM TEAM — OPTION D (ROLE FOCUS + ALL-15 GRID) + 2P PASS & PLAY
   // =======================================================================
-  startBudget(forceNew = false): void {
+  startBudget(forceNew = false, force2P?: boolean): void {
     this.stopTimers();
     if (!forceNew && this.budgetState) {
       this.renderBudget();
       return;
     }
     const s = this.host.getSettings();
+    const prev2P = this.budgetState?.is2P;
+    const prevView = this.budgetState?.viewMode ?? "focus";
+    const is2P = force2P !== undefined ? force2P : prev2P !== undefined ? prev2P : s.twoPlayerMode;
     const rng = this.host.getRng("budget5role");
-    // Draw 30 unique characters: 15 for your draft board (5 roles x 3 tiers) + 15 for rival draft
     const pool = drawDeck(s.selectedUniverses, 36, s.balancedMix, rng);
     const used = new Set<string>();
     const holoIds = new Set<string>();
 
     const buildRoleRow = (role: BudgetRoleDef): BudgetOption[] => {
-      // Grab 6 available candidates, sort by role relevance (role stat * 3 + overall)
       const avail = pool.filter((c) => !used.has(c.id));
       const sample = avail.slice(0, Math.min(6, avail.length));
       const ranked = [...sample].sort(
@@ -193,7 +198,6 @@ export class ExtraModesController {
 
     const rows = BUDGET_ROLES.map((role) => buildRoleRow(role));
 
-    // Build a fair Rival $15 squad using a random valid $15 combo (e.g. 5+5+3+1+1 or 5+3+3+3+1 or 3+3+3+3+3)
     const validCombos: Array<Array<5 | 3 | 1>> = [
       [5, 5, 3, 1, 1],
       [5, 3, 3, 3, 1],
@@ -218,16 +222,20 @@ export class ExtraModesController {
     this.budgetState = {
       rows,
       picks: Array(5).fill(null),
+      p1LockedPicks: null,
       rivalPicks,
-      phase: "draft",
+      is2P,
+      viewMode: prevView,
+      activeRoleIdx: 0,
+      phase: "p1_draft",
       clashRows: [],
       holoIds,
     };
     this.renderBudget();
   }
 
-  private getBudgetSpent(st: BudgetState): number {
-    return st.picks.reduce<number>((sum, col, rIdx) => {
+  private getBudgetSpent(st: BudgetState, picksArr: (number | null)[] = st.picks): number {
+    return picksArr.reduce<number>((sum, col, rIdx) => {
       if (col === null) return sum;
       return sum + st.rows[rIdx][col].price;
     }, 0);
@@ -251,41 +259,92 @@ export class ExtraModesController {
     const st = this.budgetState;
     if (!st) return;
 
-    const spent = this.getBudgetSpent(st);
-    const remaining = 15 - spent;
-    const filledCount = st.picks.filter((x) => x !== null).length;
+    // 1) PRIVACY HANDOFF CURTAIN (2P MODE: P1 TEAM LOCKED & HIDDEN!)
+    if (st.phase === "handoff") {
+      this.host.stageMount.innerHTML = `
+        <section class="extra-stage budget-handoff-stage" aria-label="Pass the phone to Player 2">
+          <div class="handoff-card budget-handoff-card">
+            <div class="handoff-lock-badge">🔒 ZERO-PEEK PRIVACY SHIELD</div>
+            <div class="handoff-title">PLAYER 1 TEAM LOCKED!</div>
+            <div class="handoff-sub">Player 1's 5 heroes are completely hidden.<br/>Hand the phone to <strong>PLAYER 2</strong> to draft their $15 team from the same board!</div>
+            <button type="button" id="budgetStartP2Btn" class="comic-cta">▶ PLAYER 2 — BUILD YOUR $15 TEAM</button>
+          </div>
+        </section>
+      `;
+      document.getElementById("budgetStartP2Btn")?.addEventListener("click", () => {
+        st.phase = "p2_draft";
+        st.picks = Array(5).fill(null);
+        st.activeRoleIdx = 0;
+        this.host.sound.click();
+        this.renderBudget();
+      });
+      return;
+    }
 
-    if (st.phase !== "draft") {
-      const myWins = st.clashRows.filter((r) => r.won).length;
-      const rivalWins = st.clashRows.length - myWins;
+    // 2) CLASHING / DONE SHOWDOWN (P1 vs CPU OR P1 vs P2!)
+    if (st.phase === "clashing" || st.phase === "done") {
+      const p1Wins = st.clashRows.filter((r) => r.winner === "p1").length;
+      const p2Wins = st.clashRows.filter((r) => r.winner === "p2").length;
+      const p1Total = st.clashRows.reduce((s, r) => s + r.p1Score, 0);
+      const p2Total = st.clashRows.reduce((s, r) => s + r.p2Score, 0);
+      const p1Spent = st.is2P && st.p1LockedPicks ? this.getBudgetSpent(st, st.p1LockedPicks) : this.getBudgetSpent(st);
+      const p2Spent = st.is2P ? this.getBudgetSpent(st) : st.rivalPicks.reduce((s, o) => s + o.price, 0);
+      const leftLabel = st.is2P ? `🔵 P1 ($${p1Spent})` : `💰 YOUR $${p1Spent}`;
+      const rightLabel = st.is2P ? `🔴 P2 ($${p2Spent})` : `🤖 CPU ($${p2Spent})`;
+
+      let finalWinner: "p1" | "p2" | "tie" = "tie";
+      if (p1Wins > p2Wins) finalWinner = "p1";
+      else if (p2Wins > p1Wins) finalWinner = "p2";
+      else if (p1Total > p2Total) finalWinner = "p1";
+      else if (p2Total > p1Total) finalWinner = "p2";
+
+      const verdictText = st.is2P
+        ? finalWinner === "p1"
+          ? `🏆 PLAYER 1 WINS (${p1Wins}-${p2Wins} · ${p1Total} vs ${p2Total})!`
+          : finalWinner === "p2"
+          ? `🏆 PLAYER 2 WINS (${p2Wins}-${p1Wins} · ${p2Total} vs ${p1Total})!`
+          : `🤝 DEAD HEAT TIE (${p1Total} vs ${p2Total})!`
+        : finalWinner === "p1"
+        ? `🏆 YOUR $${p1Spent} TEAM WINS ${p1Wins}-${p2Wins}!`
+        : finalWinner === "p2"
+        ? `💀 RIVAL WINS ${p2Wins}-${p1Wins}!`
+        : `🤝 IT'S A TIE (${p1Total} vs ${p2Total})!`;
 
       this.host.stageMount.innerHTML = `
         <section class="extra-stage budget-clash-stage" aria-label="$15 Dream Team 5v5 Role Clash">
           <div class="kp-clash-panel budget-clash-panel">
             <div class="kp-clash-head">
-              <span class="kp-score-pill prot">💰 YOUR $${spent} SQUAD: ${myWins}</span>
-              <span class="kp-clash-title">⚔️ 5-ROLE $15 CLASH</span>
-              <span class="kp-score-pill kill">🤖 RIVAL $15 SQUAD: ${rivalWins}</span>
+              <span class="kp-score-pill prot">${leftLabel}: ${p1Wins}</span>
+              <span class="kp-clash-title">⚔️ ${st.is2P ? "P1 vs P2" : "5-ROLE"} $15 CLASH</span>
+              <span class="kp-score-pill kill">${rightLabel}: ${p2Wins}</span>
             </div>
 
             <div class="kp-pair-list">
               ${BUDGET_ROLES.map((role, i) => {
                 const row = st.clashRows[i];
                 if (!row) {
-                  return `<div class="kp-pair-row waiting"><span>${role.icon} ${role.label} (${role.stat.slice(0, 3)}) — CLASHING...</span></div>`;
+                  return `<div class="kp-pair-row waiting"><span>${role.icon} ${role.label} (${role.stat.slice(0, 3)}) — REVEALING...</span></div>`;
                 }
+                const rowCls = row.winner === "p1" ? "prot-win" : row.winner === "p2" ? "kill-win" : "tie-row";
+                const badgeCls = row.winner === "p1" ? "prot" : row.winner === "p2" ? "kill" : "tie";
+                const badgeLabel =
+                  row.winner === "tie"
+                    ? `${role.icon} TIE`
+                    : st.is2P
+                    ? `${role.icon} ${row.winner === "p1" ? "P1" : "P2"}`
+                    : `${role.icon} ${row.winner === "p1" ? "WIN" : "LOSS"}`;
                 return `
-                  <div class="kp-pair-row ${row.won ? "prot-win" : "kill-win"}">
+                  <div class="kp-pair-row ${rowCls}">
                     <div class="kp-pair-side">
-                      <div class="kp-pair-img${row.mine.char.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(row.mine.char)}</div>
-                      <span class="kp-pair-name">$${row.mine.price} ${escapeHTML(row.mine.char.name)}</span>
-                      <strong class="kp-pair-pts">${row.myScore}</strong>
+                      <div class="kp-pair-img${row.p1.char.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(row.p1.char)}</div>
+                      <span class="kp-pair-name">$${row.p1.price} ${escapeHTML(row.p1.char.name)}</span>
+                      <strong class="kp-pair-pts">${row.p1Score}</strong>
                     </div>
-                    <span class="kp-pair-badge ${row.won ? "prot" : "kill"}">${role.icon} ${row.won ? "WIN" : "LOSS"}</span>
+                    <span class="kp-pair-badge ${badgeCls}">${badgeLabel}</span>
                     <div class="kp-pair-side right">
-                      <strong class="kp-pair-pts">${row.rivalScore}</strong>
-                      <span class="kp-pair-name">$${row.rival.price} ${escapeHTML(row.rival.char.name)}</span>
-                      <div class="kp-pair-img${row.rival.char.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(row.rival.char)}</div>
+                      <strong class="kp-pair-pts">${row.p2Score}</strong>
+                      <span class="kp-pair-name">$${row.p2.price} ${escapeHTML(row.p2.char.name)}</span>
+                      <div class="kp-pair-img${row.p2.char.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(row.p2.char)}</div>
                     </div>
                   </div>`;
               }).join("")}
@@ -294,10 +353,10 @@ export class ExtraModesController {
             ${
               st.phase === "done"
                 ? `<div class="kp-final-bar">
-                    <div class="kp-final-verdict ${myWins >= 3 ? "win" : "lose"}">${myWins >= 3 ? `🏆 YOUR $${spent} TEAM WINS ${myWins}-${rivalWins}!` : `💀 RIVAL WINS ${rivalWins}-${myWins}!`}</div>
+                    <div class="kp-final-verdict ${finalWinner === "p2" && !st.is2P ? "lose" : "win"}">${verdictText}</div>
                     <div class="extra-btn-row">
                       <button type="button" id="budgetShareBtn" class="comic-btn-sm">📋 COPY</button>
-                      <button type="button" id="budgetAgainBtn" class="comic-btn-sm primary">↻ NEW $15 DRAFT</button>
+                      <button type="button" id="budgetAgainBtn" class="comic-btn-sm primary">↻ ${st.is2P ? "REMATCH" : "NEW $15 DRAFT"}</button>
                     </div>
                   </div>`
                 : ""
@@ -308,75 +367,222 @@ export class ExtraModesController {
 
       document.getElementById("budgetAgainBtn")?.addEventListener("click", () => {
         this.host.sound.reroll();
-        this.startBudget(true);
+        this.startBudget(true, st.is2P);
       });
       document.getElementById("budgetShareBtn")?.addEventListener("click", () => {
-        const names = st.clashRows.map((r) => `$${r.mine.price} ${r.mine.char.name}`).join(", ");
-        this.host.shareScore(`HERO ROLL 💰 $15 Dream Team (${myWins}-${rivalWins}): ${names}`);
+        const p1Names = st.clashRows.map((r) => `$${r.p1.price} ${r.p1.char.name}`).join(", ");
+        const msg = st.is2P
+          ? `HERO ROLL 💰 2P $15 Dream Team (${p1Wins}-${p2Wins} · ${p1Total} vs ${p2Total})! P1: ${p1Names}`
+          : `HERO ROLL 💰 $15 Dream Team (${p1Wins}-${p2Wins}): ${p1Names}`;
+        this.host.shareScore(msg);
       });
       return;
     }
 
-    const canFight = filledCount === 5;
+    // 3) DRAFT SCREEN (OPTION D ROLE-BY-ROLE FOCUS DRAFT + ALL-15 GRID TOGGLE)
+    const spent = this.getBudgetSpent(st);
+    const remaining = 15 - spent;
+    const filledCount = st.picks.filter((x) => x !== null).length;
+    const canSubmit = filledCount === 5;
+    const isP2Turn = st.is2P && st.phase === "p2_draft";
+    const submitLabel = st.is2P
+      ? isP2Turn
+        ? canSubmit
+          ? "⚔️ REVEAL & FIGHT!"
+          : `⚔️ FIGHT (${filledCount}/5)`
+        : canSubmit
+        ? "🔒 LOCK P1 TEAM"
+        : `🔒 LOCK P1 (${filledCount}/5)`
+      : canSubmit
+      ? "⚔️ FIGHT 5v5!"
+      : `⚔️ FIGHT (${filledCount}/5)`;
+
+    const activeRole = BUDGET_ROLES[st.activeRoleIdx];
+
+    const bodyHTML =
+      st.viewMode === "focus"
+        ? `
+          <div class="budget-stepper" role="tablist" aria-label="Draft roles">
+            ${BUDGET_ROLES.map((role, idx) => {
+              const pickedCol = st.picks[idx];
+              const isAct = idx === st.activeRoleIdx;
+              return `
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected="${isAct}"
+                  class="budget-step-pill ${isAct ? "active" : ""} ${pickedCol !== null ? "filled" : ""}"
+                  data-bstep="${idx}"
+                >
+                  <span class="bstep-ic">${pickedCol !== null ? "✅" : role.icon}</span>
+                  <span class="bstep-lbl">${role.label}</span>
+                </button>`;
+            }).join("")}
+          </div>
+
+          <div class="budget-focus-banner ${isP2Turn ? "p2" : st.is2P ? "p1" : ""}">
+            ${st.is2P ? `<span class="bfocus-turn">${isP2Turn ? "🔴 P2" : "🔵 P1"}</span>` : ""}
+            <span>STEP ${st.activeRoleIdx + 1}/5 · PICK YOUR <strong>${activeRole.label}</strong> (${activeRole.stat})</span>
+          </div>
+
+          <div class="budget-focus-cards">
+            ${st.rows[st.activeRoleIdx]
+              .map((opt, colIdx) => {
+                const picked = st.picks[st.activeRoleIdx] === colIdx;
+                const allowed = picked || this.canPickBudgetCell(st, st.activeRoleIdx, colIdx);
+                const tier = getCardTier(opt.char.overall);
+                const fxDisabled = document.documentElement.dataset.holoFx === "off";
+                const showSweep = !fxDisabled && (tier.id === "epic" || tier.id === "legendary" || tier.id === "mythic");
+                return `
+                  <button
+                    type="button"
+                    class="hcard budget-focus-card tier-${tier.id} price-tier-${opt.price} ${picked ? "picked" : ""} ${!allowed ? "dimmed" : ""}"
+                    data-brow="${st.activeRoleIdx}"
+                    data-bcol="${colIdx}"
+                    aria-pressed="${picked}"
+                    ${allowed ? "" : "disabled"}
+                  >
+                    <div class="hcard-inner">
+                      <div class="hcard-art bfcard-art${opt.char.universe === "POKEMON" ? " poke-bg" : ""}">
+                        ${portraitImgHTML(opt.char)}
+                        ${showSweep ? `<div class="tier-sweep" aria-hidden="true"></div>` : ""}
+                      </div>
+                      <div class="hcard-footer bfcard-footer">
+                        <div class="bfcard-top-meta">
+                          <span class="bcard-price-inline p${opt.price}">$${opt.price}</span>
+                          <span class="bfcard-stat">${activeRole.stat.slice(0, 3)} ${opt.char.stats[activeRole.stat]}</span>
+                          ${picked ? `<span class="bfcard-check">✓</span>` : ""}
+                        </div>
+                        <div class="bfcard-name" title="${escapeHTML(opt.char.name)}">${escapeHTML(opt.char.name)}</div>
+                      </div>
+                    </div>
+                  </button>`;
+              })
+              .join("")}
+          </div>
+
+          <div class="budget-squad-tray">
+            <span class="btray-label">${isP2Turn ? "🔴 P2 TEAM" : st.is2P ? "🔵 P1 TEAM" : "YOUR TEAM"}</span>
+            <div class="btray-slots">
+              ${BUDGET_ROLES.map((role, idx) => {
+                const pickedCol = st.picks[idx];
+                const opt = pickedCol !== null ? st.rows[idx][pickedCol] : null;
+                return `
+                  <button type="button" class="btray-slot ${opt ? "filled" : ""} ${idx === st.activeRoleIdx ? "active" : ""}" data-bstep="${idx}" title="${role.label}">
+                    ${
+                      opt
+                        ? `<div class="btray-thumb${opt.char.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(opt.char)}</div><span class="btray-price p${opt.price}">$${opt.price}</span>`
+                        : `<span class="btray-empty">${role.icon}</span>`
+                    }
+                  </button>`;
+              }).join("")}
+            </div>
+          </div>
+        `
+        : `
+          <div class="budget-role-board">
+            ${BUDGET_ROLES.map((role, rIdx) => {
+              const chosenCol = st.picks[rIdx];
+              return `
+                <div class="budget-role-row">
+                  <div class="budget-role-tag">
+                    <span>${role.icon}</span>
+                    <strong>${role.label}</strong>
+                    <small>${role.stat.slice(0, 3)}</small>
+                  </div>
+                  <div class="budget-role-opts">
+                    ${st.rows[rIdx]
+                      .map((opt, colIdx) => {
+                        const picked = chosenCol === colIdx;
+                        const allowed = picked || this.canPickBudgetCell(st, rIdx, colIdx);
+                        return `
+                          <button
+                            type="button"
+                            class="budget-opt-btn tier-${opt.price} ${picked ? "picked" : ""} ${!allowed ? "dimmed" : ""}"
+                            data-brow="${rIdx}"
+                            data-bcol="${colIdx}"
+                            aria-pressed="${picked}"
+                            ${allowed ? "" : "disabled"}
+                          >
+                            <div class="bopt-img${opt.char.universe === "POKEMON" ? " poke-bg" : ""}">
+                              ${portraitImgHTML(opt.char)}
+                            </div>
+                            <div class="bopt-info">
+                              <span class="bcard-price-inline p${opt.price}">$${opt.price}</span>
+                              <span class="bopt-name">${escapeHTML(opt.char.name)}</span>
+                              ${picked ? `<span class="bfcard-check">✓</span>` : `<span class="bopt-stat">${role.stat.slice(0, 3)} ${opt.char.stats[role.stat]}</span>`}
+                            </div>
+                          </button>`;
+                      })
+                      .join("")}
+                  </div>
+                </div>`;
+            }).join("")}
+          </div>
+        `;
+
     this.host.stageMount.innerHTML = `
-      <section class="extra-stage budget-role-stage" aria-label="$15 Dream Team 5-Role Draft">
-        <div class="budget-hud">
+      <section class="extra-stage budget-role-stage ${st.viewMode === "focus" ? "is-focus" : "is-grid"}" aria-label="$15 Dream Team 5-Role Draft">
+        <div class="budget-hud budget-hud-slim">
           <div class="budget-wallet">
-            <span class="wallet-label">BUDGET</span>
+            ${st.is2P ? `<span class="budget-p-badge ${isP2Turn ? "p2" : "p1"}">${isP2Turn ? "P2" : "P1"}</span>` : ""}
             <strong class="wallet-amt ${remaining === 0 ? "empty" : ""}">$${remaining}</strong>
-            <span class="wallet-sub">/ $15 · PICK 1 PER ROLE (${filledCount}/5)</span>
+            <span class="wallet-sub">/ $15</span>
           </div>
           <div class="budget-actions">
-            <button type="button" id="budgetClearBtn" class="comic-btn-sm" ${filledCount === 0 ? "disabled" : ""}>CLEAR</button>
-            <button type="button" id="budgetRerollBtn" class="comic-btn-sm">🎲 NEW BOARD</button>
-            <button type="button" id="budgetFightBtn" class="comic-btn-sm primary" ${canFight ? "" : "disabled"}>
-              ⚔️ FIGHT 5v5 ${canFight ? "!" : `(${filledCount}/5)`}
+            ${
+              !isP2Turn
+                ? `<div class="budget-mode-seg" role="group" aria-label="1P or 2P mode">
+                    <button type="button" class="bseg-btn" data-bmode="cpu" aria-pressed="${!st.is2P}">🤖 CPU</button>
+                    <button type="button" class="bseg-btn" data-bmode="2p" aria-pressed="${st.is2P}">👥 2P</button>
+                  </div>`
+                : ""
+            }
+            <button type="button" id="budgetViewToggle" class="comic-btn-sm" title="Switch between giant focus cards and all-15 grid">
+              ${st.viewMode === "focus" ? "⊞ ALL 15" : "🃏 FOCUS"}
+            </button>
+            ${
+              !isP2Turn
+                ? `<button type="button" id="budgetRerollBtn" class="comic-btn-sm" title="Deal a fresh 15-hero board">🎲</button>`
+                : ""
+            }
+            <button type="button" id="budgetFightBtn" class="comic-btn-sm primary" ${canSubmit ? "" : "disabled"}>
+              ${submitLabel}
             </button>
           </div>
         </div>
-
-        <div class="budget-role-board">
-          ${BUDGET_ROLES.map((role, rIdx) => {
-            const chosenCol = st.picks[rIdx];
-            return `
-              <div class="budget-role-row">
-                <div class="budget-role-tag">
-                  <span>${role.icon}</span>
-                  <strong>${role.label}</strong>
-                  <small>${role.stat.slice(0, 3)}</small>
-                </div>
-                <div class="budget-role-opts">
-                  ${st.rows[rIdx]
-                    .map((opt, colIdx) => {
-                      const picked = chosenCol === colIdx;
-                      const allowed = picked || this.canPickBudgetCell(st, rIdx, colIdx);
-                      return `
-                        <button
-                          type="button"
-                          class="budget-opt-btn tier-${opt.price} ${picked ? "picked" : ""} ${!allowed ? "dimmed" : ""}"
-                          data-brow="${rIdx}"
-                          data-bcol="${colIdx}"
-                          aria-pressed="${picked}"
-                          ${allowed ? "" : "disabled"}
-                        >
-                          <div class="bopt-img${opt.char.universe === "POKEMON" ? " poke-bg" : ""}">
-                            ${portraitImgHTML(opt.char)}
-                            <span class="bcard-price">$${opt.price}</span>
-                            ${picked ? `<span class="bcard-check">✓</span>` : ""}
-                          </div>
-                          <div class="bopt-info">
-                            <span class="bopt-name">${escapeHTML(opt.char.name)}</span>
-                            <span class="bopt-stat">${role.stat.slice(0, 3)} ${opt.char.stats[role.stat]} · OVR ${opt.char.overall}</span>
-                          </div>
-                        </button>`;
-                    })
-                    .join("")}
-                </div>
-              </div>`;
-          }).join("")}
-        </div>
+        ${bodyHTML}
       </section>
     `;
+
+    this.host.stageMount.querySelectorAll<HTMLButtonElement>("[data-bstep]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        st.activeRoleIdx = Number(btn.dataset.bstep);
+        this.host.sound.click();
+        this.renderBudget();
+      });
+    });
+
+    this.host.stageMount.querySelectorAll<HTMLButtonElement>("[data-bmode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const want2P = btn.dataset.bmode === "2p";
+        if (want2P === st.is2P) return;
+        st.is2P = want2P;
+        st.phase = "p1_draft";
+        st.picks = Array(5).fill(null);
+        st.p1LockedPicks = null;
+        st.activeRoleIdx = 0;
+        this.host.sound.click();
+        this.host.showToast(want2P ? "👥 2-Player Pass & Play ON — Player 1 drafts first!" : "🤖 Switched to VS CPU mode");
+        this.renderBudget();
+      });
+    });
+
+    document.getElementById("budgetViewToggle")?.addEventListener("click", () => {
+      st.viewMode = st.viewMode === "focus" ? "grid" : "focus";
+      this.host.sound.click();
+      this.renderBudget();
+    });
 
     this.host.stageMount.querySelectorAll<HTMLButtonElement>("[data-brow]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -389,26 +595,51 @@ export class ExtraModesController {
           if (!this.canPickBudgetCell(st, rIdx, colIdx)) return;
           st.picks[rIdx] = colIdx;
           this.host.sound.lock(st.rows[rIdx][colIdx].price === 5);
+          // Smoothly advance to next open role in Focus View
+          if (st.viewMode === "focus") {
+            const nextOpen = st.picks.findIndex((p, i) => i > rIdx && p === null);
+            const wrapOpen = st.picks.findIndex((p) => p === null);
+            if (nextOpen >= 0) st.activeRoleIdx = nextOpen;
+            else if (wrapOpen >= 0) st.activeRoleIdx = wrapOpen;
+          }
         }
         this.renderBudget();
       });
     });
 
-    document.getElementById("budgetClearBtn")?.addEventListener("click", () => {
-      st.picks = Array(5).fill(null);
-      this.host.sound.click();
-      this.renderBudget();
-    });
     document.getElementById("budgetRerollBtn")?.addEventListener("click", () => {
       this.host.sound.reroll();
-      this.startBudget(true);
+      this.startBudget(true, st.is2P);
     });
-    document.getElementById("budgetFightBtn")?.addEventListener("click", () => this.runBudgetClash());
+
+    document.getElementById("budgetFightBtn")?.addEventListener("click", () => {
+      if (st.picks.some((x) => x === null)) return;
+      if (st.is2P && st.phase === "p1_draft") {
+        // Lock Player 1's picks privately and display zero-peek privacy curtain!
+        st.p1LockedPicks = [...st.picks];
+        st.picks = Array(5).fill(null);
+        st.activeRoleIdx = 0;
+        st.phase = "handoff";
+        this.host.sound.lock(true);
+        this.renderBudget();
+      } else {
+        this.runBudgetClash();
+      }
+    });
   }
 
   private runBudgetClash(): void {
     const st = this.budgetState;
     if (!st || st.picks.some((x) => x === null)) return;
+    if (st.is2P && (!st.p1LockedPicks || st.p1LockedPicks.some((x) => x === null))) return;
+
+    const p1Squad: BudgetOption[] = BUDGET_ROLES.map((_, i) =>
+      st.is2P ? st.rows[i][st.p1LockedPicks![i]!] : st.rows[i][st.picks[i]!]
+    );
+    const p2Squad: BudgetOption[] = BUDGET_ROLES.map((_, i) =>
+      st.is2P ? st.rows[i][st.picks[i]!] : st.rivalPicks[i]
+    );
+
     st.phase = "clashing";
     st.clashRows = [];
     this.host.sound.click();
@@ -417,27 +648,36 @@ export class ExtraModesController {
     const stepRole = (i: number) => {
       if (!this.budgetState || this.budgetState !== st) return;
       const role = BUDGET_ROLES[i];
-      const mine = st.rows[i][st.picks[i]!];
-      const rival = st.rivalPicks[i];
-      // Role specialist stat counts heavily (x3) + overall (x0.45) so smart $1 specialist steals can upset!
-      const myScore = Math.round(mine.char.stats[role.stat] * 3 + mine.char.overall * 0.45);
-      const rivalScore = Math.round(rival.char.stats[role.stat] * 3 + rival.char.overall * 0.45);
-      const won = myScore >= rivalScore;
+      const p1 = p1Squad[i];
+      const p2 = p2Squad[i];
+      const p1Score = Math.round(p1.char.stats[role.stat] * 3 + p1.char.overall * 0.45);
+      const p2Score = Math.round(p2.char.stats[role.stat] * 3 + p2.char.overall * 0.45);
+      const winner: "p1" | "p2" | "tie" = p1Score > p2Score ? "p1" : p2Score > p1Score ? "p2" : "tie";
 
-      st.clashRows.push({ role, mine, rival, myScore, rivalScore, won });
-      this.host.sound.lock(won);
-      this.host.fx.shake(!won);
+      st.clashRows.push({ role, p1, p2, p1Score, p2Score, winner });
+      this.host.sound.lock(winner !== "p2");
+      this.host.fx.shake(winner === "p2");
       this.renderBudget();
 
       if (i < 4) {
         this.stepTimer = window.setTimeout(() => stepRole(i + 1), 620);
       } else {
         st.phase = "done";
-        const wins = st.clashRows.filter((r) => r.won).length;
-        if (wins >= 3) {
+        const p1Wins = st.clashRows.filter((r) => r.winner === "p1").length;
+        const p2Wins = st.clashRows.filter((r) => r.winner === "p2").length;
+        const p1Tot = st.clashRows.reduce((s, r) => s + r.p1Score, 0);
+        const p2Tot = st.clashRows.reduce((s, r) => s + r.p2Score, 0);
+        const p1Champ = p1Wins > p2Wins || (p1Wins === p2Wins && p1Tot > p2Tot);
+        const p2Champ = p2Wins > p1Wins || (p1Wins === p2Wins && p2Tot > p1Tot);
+
+        if (st.is2P) {
           this.host.sound.victory();
           this.host.fx.confetti();
-          this.host.showFlashBanner(`💰 DREAM TEAM WINS ${wins}-${5 - wins}!`);
+          this.host.showFlashBanner(p1Champ ? "🏆 PLAYER 1 WINS!" : p2Champ ? "🏆 PLAYER 2 WINS!" : "🤝 TIE GAME!");
+        } else if (p1Champ) {
+          this.host.sound.victory();
+          this.host.fx.confetti();
+          this.host.showFlashBanner(`💰 DREAM TEAM WINS ${p1Wins}-${p2Wins}!`);
         } else {
           this.host.sound.defeat();
         }

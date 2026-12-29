@@ -2360,6 +2360,514 @@ html[data-holo-fx="off"] .tier-foil-glint {
 .tier-pill-legendary { background: #facc15; color: #09090b; }
 .tier-pill-mythic { background: linear-gradient(90deg, #fde047, #f472b6, #7dd3fc); color: #09090b; }
 
+/* =========================================================
+   OPTION C — BLIND RANK 5 / 10 & STAT BLIND RANK (FLUSH BANNER)
+========================================================= */
+.rank-banner-card {
+  inline-size: 100%;
+  max-inline-size: 460px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 3px solid var(--ink);
+  box-shadow: 5px 5px 0 var(--ink);
+}
+.rank-banner-inner {
+  display: flex;
+  align-items: stretch;
+  background: #0f172a;
+  border-radius: 8px;
+  overflow: hidden;
+  block-size: clamp(132px, 21dvh, 178px);
+}
+.rank-banner-art {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  block-size: 100%;
+  flex: none;
+  overflow: hidden;
+  background: #111827;
+  border-inline-end: 3px solid var(--ink);
+}
+.rank-banner-art img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: center 15%;
+  display: block;
+}
+.rank-banner-art img.is-pokemon {
+  object-fit: contain;
+  padding: 0.35rem;
+}
+.rank-banner-body {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  padding: 0.45rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.25rem;
+  text-align: left;
+}
+.rank-banner-badges {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+}
+.rank-banner-badges .uni-badge,
+.rank-banner-badges .inline-tier-tag {
+  position: static;
+  inset: auto;
+  transform: none;
+}
+.rank-banner-name {
+  font-family: var(--font-comic);
+  font-size: clamp(1.1rem, 2.7dvh, 1.55rem);
+  color: #fff;
+  letter-spacing: 0.04em;
+  line-height: 1.05;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-shadow: 2px 2px 0 var(--ink);
+}
+.rank-banner-sub {
+  font-family: var(--font-mono);
+  font-size: clamp(0.64rem, 1.35dvh, 0.74rem);
+  font-weight: 800;
+  color: #fde047;
+  letter-spacing: 0.03em;
+  line-height: 1.15;
+}
+.rank-banner-body .rank-skip-btn {
+  inline-size: 100%;
+  min-block-size: 34px;
+  padding: 0.24rem 0.5rem;
+  font-size: clamp(0.84rem, 1.9dvh, 0.98rem);
+}
+
+/* Flush 3-column toolbar aligned cleanly with banner card */
+.rank-right-meta .rank-size-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  inline-size: 100%;
+  max-inline-size: 460px;
+  gap: 0.3rem;
+}
+.rank-right-meta .size-pill {
+  padding: 0.28rem 0.35rem;
+  text-align: center;
+  white-space: nowrap;
+}
+.rank-right-meta .statrank-pills {
+  inline-size: 100%;
+  max-inline-size: 460px;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.2rem;
+}
+.rank-right-meta .sr-pill {
+  padding: 0.22rem 0.15rem;
+  font-size: 0.76rem;
+  text-align: center;
+}
+
+/* Solid crisp high-contrast locked Blind Rank slots (override disabled dimming!) */
+.rank-slot-btn.filled,
+.rank-slot-btn.filled:disabled {
+  opacity: 1;
+  background: #0f172a;
+  color: #fff;
+  border-color: var(--yellow);
+  cursor: default;
+}
+.rank-slot-btn.filled .rank-slot-sub {
+  color: #fde047;
+  opacity: 0.95;
+}
+.rank-thumb-wrap {
+  inline-size: clamp(44px, 7.2dvh, 58px);
+  block-size: clamp(44px, 7.2dvh, 58px);
+}
+.compact-10 .rank-thumb-wrap {
+  inline-size: 36px;
+  block-size: 36px;
+}
+
+/* Mobile Option C: Vertical stack — Flush Banner Card + 3-col toolbar over big clickable slots */
+@container stage (inline-size < 720px) {
+  .rank-right {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.34rem;
+  }
+  .rank-banner-card,
+  .rank-right-meta .rank-size-bar,
+  .rank-right-meta .statrank-pills {
+    max-inline-size: 100%;
+  }
+  .rank-banner-inner {
+    block-size: clamp(128px, 19.5dvh, 152px);
+  }
+  .rank-banner-name {
+    font-size: clamp(1.12rem, 5cqi, 1.42rem);
+  }
+  .rank-banner-body .rank-skip-btn {
+    min-block-size: 34px;
+    font-size: 0.88rem;
+  }
+  .rank-slot-btn.filled .rank-thumb-wrap {
+    inline-size: clamp(44px, 7.5dvh, 54px);
+    block-size: clamp(44px, 7.5dvh, 54px);
+  }
+  .rank-slot-btn.compact-10.filled .rank-thumb-wrap {
+    inline-size: 34px;
+    block-size: 34px;
+  }
+}
+
+/* Fix Kill/Protect Roulette active button contrast */
+.submode-pill[aria-pressed="true"] {
+  background: var(--yellow);
+  color: var(--ink);
+}
+
+/* =========================================================
+   OPTION D — $15 DREAM TEAM (GIANT 3-CARD FOCUS DRAFT + FIXED ALL-15 + 2P)
+========================================================= */
+.budget-role-stage.is-focus {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+  gap: clamp(0.26rem, 0.7dvh, 0.44rem);
+  justify-content: stretch;
+  inline-size: 100%;
+  block-size: 100%;
+}
+.budget-hud-slim {
+  padding: 0.28rem 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+.budget-p-badge {
+  font-family: var(--font-comic);
+  font-size: 0.82rem;
+  padding: 0.08rem 0.42rem;
+  border-radius: 5px;
+  border: 2px solid var(--ink);
+  letter-spacing: 0.05em;
+}
+.budget-p-badge.p1 { background: #38bdf8; color: var(--ink); }
+.budget-p-badge.p2 { background: #f43f5e; color: #fff; }
+
+.budget-mode-seg {
+  display: inline-flex;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  overflow: hidden;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.bseg-btn {
+  border: 0;
+  background: #1e293b;
+  color: #cbd5e1;
+  padding: 0.22rem 0.48rem;
+  font-family: var(--font-comic);
+  font-size: 0.78rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+.bseg-btn + .bseg-btn { border-inline-start: 2px solid var(--ink); }
+.bseg-btn[aria-pressed="true"] { background: var(--yellow); color: var(--ink); }
+
+.budget-stepper {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.26rem;
+  inline-size: 100%;
+}
+.budget-step-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.06rem;
+  padding: 0.26rem 0.2rem;
+  border: 2.5px solid var(--ink);
+  border-radius: 8px;
+  background: #0f172a;
+  color: #cbd5e1;
+  box-shadow: 2.5px 2.5px 0 var(--ink);
+  cursor: pointer;
+  transition: transform 0.1s ease, background-color 0.1s ease;
+}
+.budget-step-pill.filled {
+  background: #14532d;
+  border-color: #4ade80;
+  color: #bbf7d0;
+}
+.budget-step-pill.active {
+  background: var(--yellow);
+  border-color: var(--ink);
+  color: var(--ink);
+  transform: translateY(-1px);
+}
+.bstep-ic { font-size: 0.95rem; line-height: 1; }
+.bstep-lbl { font-family: var(--font-comic); font-size: clamp(0.68rem, 1.5dvh, 0.84rem); letter-spacing: 0.04em; line-height: 1; }
+
+.budget-focus-banner {
+  background: var(--red);
+  color: #fff;
+  border: 2.5px solid var(--ink);
+  border-radius: 7px;
+  box-shadow: 3px 3px 0 var(--ink);
+  padding: 0.22rem 0.55rem;
+  font-family: var(--font-comic);
+  font-size: clamp(0.84rem, 1.9dvh, 1.05rem);
+  letter-spacing: 0.05em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  text-align: center;
+}
+.budget-focus-banner.p1 { background: #0369a1; }
+.budget-focus-banner.p2 { background: #be123c; }
+.bfocus-turn {
+  background: #0f172a;
+  color: #fff;
+  padding: 0.05rem 0.4rem;
+  border-radius: 4px;
+  border: 1.5px solid var(--ink);
+  font-size: 0.78rem;
+}
+
+.budget-focus-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(0.32rem, 1.1cqi, 0.7rem);
+  inline-size: 100%;
+  block-size: 100%;
+  min-block-size: 0;
+  max-inline-size: 860px;
+  margin-inline: auto;
+}
+.budget-focus-card {
+  inline-size: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+  padding: 4px;
+  border-radius: 12px;
+  border: 3px solid var(--ink);
+  cursor: pointer;
+  text-align: left;
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+.budget-focus-card:hover:not(:disabled) { transform: translateY(-3px); }
+.budget-focus-card.picked {
+  border-color: var(--yellow-hot);
+  box-shadow: 0 0 22px rgba(250, 204, 21, 0.95), 4px 4px 0 var(--ink);
+  transform: translateY(-3px);
+}
+.budget-focus-card.dimmed { opacity: 0.34; filter: grayscale(0.75); cursor: not-allowed; }
+.budget-focus-card .hcard-inner { block-size: 100%; }
+.bfcard-art {
+  flex: 1 1 0;
+  min-block-size: 0;
+  aspect-ratio: auto;
+}
+.bfcard-art img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  object-position: center 15%;
+}
+.bfcard-art img.is-pokemon { object-fit: contain; padding: 0.35rem; }
+.bfcard-footer {
+  flex: none;
+  padding: 0.28rem 0.32rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.14rem;
+}
+.bfcard-top-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.2rem;
+}
+.bcard-price-inline {
+  font-family: var(--font-comic);
+  font-size: clamp(0.76rem, 1.7dvh, 0.95rem);
+  padding: 0.04rem 0.36rem;
+  border-radius: 4px;
+  border: 2px solid var(--ink);
+  line-height: 1.05;
+  flex: none;
+}
+.bcard-price-inline.p5 { background: #a855f7; color: #fff; }
+.bcard-price-inline.p3 { background: #f97316; color: #fff; }
+.bcard-price-inline.p1 { background: #22c55e; color: var(--ink); }
+.bfcard-stat {
+  font-family: var(--font-mono);
+  font-size: clamp(0.62rem, 1.35dvh, 0.74rem);
+  font-weight: 800;
+  color: #1e293b;
+  white-space: nowrap;
+}
+.bfcard-check {
+  background: var(--green);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  inline-size: 19px;
+  block-size: 19px;
+  display: grid;
+  place-items: center;
+  font-weight: 900;
+  font-size: 0.72rem;
+  flex: none;
+}
+.bfcard-name {
+  font-family: var(--font-comic);
+  font-size: clamp(0.84rem, 1.9dvh, 1.15rem);
+  color: var(--ink);
+  letter-spacing: 0.03em;
+  line-height: 1.08;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.budget-squad-tray {
+  background: #0f172a;
+  border: 2.5px solid var(--ink);
+  border-radius: 9px;
+  box-shadow: 3px 3px 0 var(--ink);
+  padding: 0.28rem 0.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.btray-label {
+  font-family: var(--font-comic);
+  font-size: clamp(0.82rem, 1.8dvh, 0.98rem);
+  color: var(--yellow);
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+.btray-slots {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.btray-slot {
+  position: relative;
+  inline-size: clamp(38px, 6.2dvh, 50px);
+  block-size: clamp(38px, 6.2dvh, 50px);
+  border-radius: 7px;
+  border: 2px dashed #475569;
+  background: #1e293b;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  overflow: visible;
+}
+.btray-slot.active { border-style: solid; border-color: var(--yellow); }
+.btray-slot.filled { border-style: solid; border-color: #4ade80; }
+.btray-thumb { inline-size: 100%; block-size: 100%; border-radius: 5px; overflow: hidden; }
+.btray-thumb img { inline-size: 100%; block-size: 100%; object-fit: cover; object-position: center 15%; display: block; }
+.btray-thumb img.is-pokemon { object-fit: contain; padding: 2px; }
+.btray-price {
+  position: absolute;
+  inset-block-end: -5px;
+  inset-inline-end: -5px;
+  font-family: var(--font-comic);
+  font-size: 0.64rem;
+  padding: 0 3px;
+  border-radius: 4px;
+  border: 1.5px solid var(--ink);
+  line-height: 1.1;
+}
+.btray-price.p5 { background: #a855f7; color: #fff; }
+.btray-price.p3 { background: #f97316; color: #fff; }
+.btray-price.p1 { background: #22c55e; color: var(--ink); }
+.btray-empty { font-size: 0.95rem; opacity: 0.7; }
+
+/* Fixed All-15 Grid View: NO 50%-empty-beige bug & ZERO badges over faces! */
+@container stage (inline-size < 720px) {
+  .budget-role-row { grid-template-columns: 44px minmax(0, 1fr); gap: 0.22rem; }
+  .budget-role-tag { padding: 0.1rem; }
+  .budget-role-tag strong { font-size: 0.6rem; }
+  .budget-role-tag small { font-size: 0.5rem; }
+  .budget-opt-btn { flex-direction: column; align-items: stretch; gap: 0; padding: 0; }
+  .bopt-img { inline-size: 100%; max-block-size: none; flex: 1 1 0; min-block-size: 0; aspect-ratio: auto; border: 0; border-radius: 0; }
+  .bopt-img img { object-position: center 15%; }
+  .bopt-info {
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.14rem 0.22rem;
+    border-block-start: 2px solid var(--ink);
+    background: var(--paper);
+    color: var(--ink);
+  }
+  .budget-opt-btn.picked .bopt-info { background: #0f172a; color: #fff; }
+  .bopt-info .bcard-price-inline { font-size: 0.64rem; padding: 0.02rem 0.22rem; border-width: 1.5px; }
+  .bopt-name { flex: 1; font-size: 0.68rem; text-align: left; }
+  .bopt-stat { display: none; }
+  .budget-hud-slim { padding: 0.24rem 0.42rem; gap: 0.25rem; }
+  .budget-actions { gap: 0.22rem; }
+  .budget-actions .comic-btn-sm { padding: 0.22rem 0.42rem; font-size: 0.74rem; }
+  .bseg-btn { padding: 0.2rem 0.36rem; font-size: 0.72rem; }
+  .bfcard-name { font-size: 0.82rem; }
+  .bfcard-stat { font-size: 0.58rem; }
+}
+
+/* 2P Zero-Peek Privacy Handoff Curtain */
+.budget-handoff-stage {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+}
+.budget-handoff-card {
+  max-inline-size: 460px;
+  inline-size: 100%;
+  background: #0f172a;
+  border: 4px solid var(--yellow);
+  border-radius: 16px;
+  box-shadow: 7px 7px 0 var(--ink);
+  padding: 1.4rem 1.2rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 0.8rem;
+}
+.handoff-lock-badge {
+  background: #dc2626;
+  color: #fff;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  padding: 0.2rem 0.75rem;
+  font-family: var(--font-comic);
+  font-size: 0.88rem;
+  letter-spacing: 0.06em;
+  box-shadow: 2.5px 2.5px 0 var(--ink);
+}
+.kp-pair-row.tie-row { border-color: #94a3b8; background: rgba(30, 41, 59, 0.9); }
+.kp-pair-badge.tie { background: #cbd5e1; color: var(--ink); }
+
 @media (prefers-reduced-motion: reduce) {
   .hcard, .hcard-footer, .tier-sweep, .tier-sunburst, .tier-spark { animation: none !important; }
 }

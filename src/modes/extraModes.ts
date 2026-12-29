@@ -1,5 +1,5 @@
 import { drawDeck, type RngFn } from "../roster";
-import type { AppSettings, Character, StatKey } from "../types";
+import { UNIVERSE_META, type AppSettings, type Character, type StatKey } from "../types";
 import { escapeHTML, getCardTier, heroCardHTML, portraitImgHTML } from "../ui";
 
 export interface ModeHost {
@@ -169,7 +169,7 @@ export class ExtraModesController {
     }
     const s = this.host.getSettings();
     const prev2P = this.budgetState?.is2P;
-    const prevView = this.budgetState?.viewMode ?? "focus";
+    const prevView = this.budgetState?.viewMode ?? "grid";
     const is2P = force2P !== undefined ? force2P : prev2P !== undefined ? prev2P : s.twoPlayerMode;
     const rng = this.host.getRng("budget5role");
     const pool = drawDeck(s.selectedUniverses, 36, s.balancedMix, rng);
@@ -450,10 +450,14 @@ export class ExtraModesController {
                       <div class="hcard-footer bfcard-footer">
                         <div class="bfcard-top-meta">
                           <span class="bcard-price-inline p${opt.price}">$${opt.price}</span>
+                          <span class="slot-uni-tag" style="--uni-bg:${UNIVERSE_META[opt.char.universe].bg};--uni-fg:${UNIVERSE_META[opt.char.universe].color}">${UNIVERSE_META[opt.char.universe].label}</span>
+                          <span role="button" tabindex="0" class="card-info-chip is-btn" data-inspect-btn="${opt.char.id}" title="Card info">i</span>
+                        </div>
+                        <div class="bfcard-name" title="${escapeHTML(opt.char.name)}">${escapeHTML(opt.char.name)}</div>
+                        <div class="bfcard-stat-row">
                           <span class="bfcard-stat">${activeRole.stat.slice(0, 3)} ${opt.char.stats[activeRole.stat]}</span>
                           ${picked ? `<span class="bfcard-check">✓</span>` : ""}
                         </div>
-                        <div class="bfcard-name" title="${escapeHTML(opt.char.name)}">${escapeHTML(opt.char.name)}</div>
                       </div>
                     </div>
                   </button>`;
@@ -495,6 +499,7 @@ export class ExtraModesController {
                       .map((opt, colIdx) => {
                         const picked = chosenCol === colIdx;
                         const allowed = picked || this.canPickBudgetCell(st, rIdx, colIdx);
+                        const uMeta = UNIVERSE_META[opt.char.universe];
                         return `
                           <button
                             type="button"
@@ -508,9 +513,14 @@ export class ExtraModesController {
                               ${portraitImgHTML(opt.char)}
                             </div>
                             <div class="bopt-info">
-                              <span class="bcard-price-inline p${opt.price}">$${opt.price}</span>
-                              <span class="bopt-name">${escapeHTML(opt.char.name)}</span>
-                              ${picked ? `<span class="bfcard-check">✓</span>` : `<span class="bopt-stat">${role.stat.slice(0, 3)} ${opt.char.stats[role.stat]}</span>`}
+                              <div class="bopt-name-row">
+                                <span class="bopt-name">${escapeHTML(opt.char.name)}</span>
+                              </div>
+                              <div class="bopt-meta-row">
+                                <span class="bcard-price-inline p${opt.price}">$${opt.price}</span>
+                                <span class="slot-uni-tag" style="--uni-bg:${uMeta.bg};--uni-fg:${uMeta.color}">${uMeta.label}</span>
+                                ${picked ? `<span class="bfcard-check">✓</span>` : `<span role="button" tabindex="0" class="card-info-chip is-btn" data-inspect-btn="${opt.char.id}" title="Card info">i</span>`}
+                              </div>
                             </div>
                           </button>`;
                       })
@@ -1061,6 +1071,7 @@ export class ExtraModesController {
                     size: "lg",
                     topRightPill: pill,
                     neutral: !revealed && this.host.getSettings().hideRarityInBlind,
+                    useInfoBtn: !revealed,
                   })}
                 </button>`;
             })

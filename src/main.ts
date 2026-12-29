@@ -34,7 +34,7 @@ import {
   type GameMode,
   type KPVerdictMode,
 } from "./types";
-import { copyToClipboard, escapeHTML, getCardTier, heroCardHTML, initCardInspector, initHoloTiltDelegation, portraitImgHTML, uniBadgeHTML } from "./ui";
+import { copyToClipboard, escapeHTML, getCardTier, heroCardHTML, initCardInspector, initHoloTiltDelegation, portraitImgHTML } from "./ui";
 
 const staleModes = new Set<GameMode>();
 
@@ -612,12 +612,7 @@ async function runStatTally(): Promise<void> {
 function renderStatMode(): void {
   if (renderTwoPHandoffIfNeeded(() => startNewStatGame(true))) return;
 
-  const liveScore =
-    statState.tallying || statState.complete
-      ? statState.displayedScore
-      : STATS.reduce((sum, s) => sum + (statState.assigned[s.key]?.stats[s.key] ?? 0), 0);
   const won = statState.displayedScore >= statState.targetThreat;
-
   const renderSlotRow = (row: 1 | 2) =>
     STATS.filter((s) => s.row === row)
       .map((s) => {
@@ -625,40 +620,24 @@ function renderStatMode(): void {
         const slam = statState.justSlammedStat === s.key ? "slam" : "";
         const lit = statState.tallyActiveStat === s.key ? "tally-lit" : "";
         const tierCls = c ? `slot-tier-${getCardTier(c.overall).id}` : "";
-        if (c) {
-          const uniMeta = UNIVERSE_META[c.universe];
-          return `
-            <div class="stat-col">
-              <div class="stat-col-label" style="--stat-c:${s.color}">${s.short}</div>
-              <button
-                type="button"
-                class="stat-slot filled ${tierCls} ${slam} ${lit} is-inspectable"
-                data-inspect-card="${c.id}"
-                title="Tap to expand ${escapeHTML(c.name)}"
-              >
-                <div class="slot-art${c.universe === "POKEMON" ? " poke-bg" : ""}">
-                  ${portraitImgHTML(c)}
-                </div>
-                <div class="slot-footer-bar">
-                  <div class="slot-footer-name">${escapeHTML(c.name)}</div>
-                  <div class="slot-footer-meta">
-                    <span class="slot-uni-tag" style="--uni-bg:${uniMeta.bg};--uni-fg:${uniMeta.color}">${uniMeta.label}</span>
-                    <span class="slot-score-inline ${c.stats[s.key] >= 19 ? "crit" : ""}">${c.stats[s.key]}</span>
-                  </div>
-                </div>
-              </button>
-            </div>`;
-        }
         return `
           <div class="stat-col">
             <div class="stat-col-label" style="--stat-c:${s.color}">${s.short}</div>
             <button
               type="button"
-              class="stat-slot open ${slam} ${lit}"
+              class="stat-slot ${c ? `filled ${tierCls}` : "open"} ${slam} ${lit}"
               data-stat-slot="${s.key}"
-              ${statState.spinning || statState.tallying || statState.complete ? "disabled" : ""}
+              ${c || statState.spinning || statState.tallying || statState.complete ? "disabled" : ""}
             >
-              <span class="slot-plus">⚡</span><span class="slot-empty-lbl">${s.label}</span>
+              ${
+                c
+                  ? `<div class="slot-art${c.universe === "POKEMON" ? " poke-bg" : ""}">
+                      ${portraitImgHTML(c)}
+                      <span class="slot-score ${c.stats[s.key] >= 19 ? "crit" : ""}">${c.stats[s.key]}</span>
+                    </div>
+                    <div class="slot-footer-name">${escapeHTML(c.name)}</div>`
+                  : `<span class="slot-plus">+</span><span class="slot-empty-lbl">${s.label}</span>`
+              }
             </button>
           </div>`;
       })
@@ -721,7 +700,7 @@ function renderStatMode(): void {
             <span class="score-ribbon threat">THREAT</span>
           </div>
           <div class="score-tile">
-            <span class="score-big">${liveScore}</span>
+            <span class="score-big">${statState.displayedScore}</span>
             <span class="score-ribbon yours">YOURS</span>
           </div>
         </div>
@@ -1011,33 +990,18 @@ function renderKPMode(): void {
     const isActive = kpState.subMode === "roulette" && !kpState.complete && !kpState.clashing && kpState.nextIdx === idx;
     const pickable = kpState.subMode === "blind" && !c && !kpState.spinning && !kpState.complete && !kpState.clashing;
     const slam = kpState.justSlammedIdx === idx ? "slam" : "";
-    if (c) {
-      return `
-        <div class="kp-slot-row">
-          <span class="kp-num ${side}">${idx + 1}</span>
-          <button
-            type="button"
-            class="kp-slot filled is-inspectable ${slam}"
-            data-inspect-card="${c.id}"
-            title="Tap to expand ${escapeHTML(c.name)}"
-          >
-            ${portraitImgHTML(c)}
-          </button>
-          <span class="kp-mini-name">${escapeHTML(c.name)}</span>
-        </div>`;
-    }
     return `
       <div class="kp-slot-row">
         <span class="kp-num ${side}">${idx + 1}</span>
         <button
           type="button"
-          class="kp-slot ${isActive ? "active-target" : ""} ${pickable ? "pickable" : ""} ${slam}"
+          class="kp-slot ${c ? "filled" : ""} ${isActive ? "active-target" : ""} ${pickable ? "pickable" : ""} ${slam}"
           data-kp-slot="${idx}"
           ${pickable ? "" : "disabled"}
         >
-          <span class="kp-slot-num-inside">${idx + 1}</span>
+          ${c ? portraitImgHTML(c) : `<span class="kp-slot-num-inside">${idx + 1}</span>`}
         </button>
-        <span class="kp-mini-name">${side === "kill" ? "Killer" : "Protector"}</span>
+        <span class="kp-mini-name">${c ? escapeHTML(c.name) : side === "kill" ? "Killer" : "Protector"}</span>
       </div>`;
   };
 
@@ -1162,7 +1126,6 @@ function renderKPMode(): void {
         isHolo: isHoloCard(kpState.current.id),
         neutral: kpState.subMode === "blind" && settings.hideRarityInBlind,
         spinning: kpState.subMode === "roulette" || kpState.spinning,
-        useInfoBtn: kpState.subMode === "roulette",
         frameId: "kp-roulette-frame",
         imgId: "kp-roulette-img",
         nameId: "kp-roulette-name",
@@ -1174,7 +1137,7 @@ function renderKPMode(): void {
               <button type="button" id="kpLockBtn" class="comic-cta" ${kpState.autoRunning ? "disabled" : ""}>💥 LOCK #${kpState.nextIdx + 1}!</button>
               <button type="button" id="kpAutoBtn" class="comic-cta secondary" ${kpState.autoRunning ? "disabled" : ""}>🎬 AUTO FILTER</button>
             </div>`
-          : `<button type="button" id="kpBlindFxToggle" class="comic-btn-sm kp-blind-fx-btn" aria-pressed="${settings.hideRarityInBlind}">${settings.hideRarityInBlind ? "🙈 HIDE TIERS: ON" : "✨ SHOW TIERS: ON"}</button>`
+          : ""
       }`;
   }
 
@@ -1208,18 +1171,10 @@ function renderKPMode(): void {
     })
   );
   document.getElementById("kpLockBtn")?.addEventListener("click", lockNextKPRoulette);
-  document.getElementById("kpAutoBtn")?.addEventListener("click", () => void runKPAutoFilter());
-  document.getElementById("kpBlindFxToggle")?.addEventListener("click", () => {
-    settings.hideRarityInBlind = !settings.hideRarityInBlind;
-    saveSettings(settings);
-    sound.click();
-    showToast(settings.hideRarityInBlind ? "🙈 Rarity FX hidden in blind modes" : "✨ Rarity FX shown in blind modes");
-    render();
-  });
-  document.getElementById("kp-roulette-frame")?.addEventListener("click", (e) => {
-    if ((e.target as HTMLElement | null)?.closest("[data-inspect-btn]")) return;
+  document.getElementById("kp-roulette-frame")?.addEventListener("click", () => {
     if (kpState.subMode === "roulette" && !kpState.autoRunning) lockNextKPRoulette();
   });
+  document.getElementById("kpAutoBtn")?.addEventListener("click", () => void runKPAutoFilter());
   document.getElementById("kpPlayAgainBtn")?.addEventListener("click", () => {
     sound.reroll();
     startNewKPGame(kpState.subMode);
@@ -1391,12 +1346,12 @@ function renderRankMode(): void {
         pillHTML = `<span class="rank-verdict-pill ${cls}">#${trueR} · ${metric}</span>`;
       }
       return `
-        <button type="button" class="rank-slot-btn filled is-inspectable ${isTen ? "compact-10" : ""} ${slam}" data-inspect-card="${c.id}"${!rankState.complete && settings.hideRarityInBlind ? ' data-inspect-blind="1"' : ""} title="Tap to expand ${escapeHTML(c.name)}">
+        <button type="button" class="rank-slot-btn filled ${isTen ? "compact-10" : ""} ${slam}" data-rank-slot="${idx}" disabled>
           <span class="rank-medal ${medalCls}">#${idx + 1}</span>
           <div class="rank-thumb-wrap${c.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(c, "", "rank-thumb")}</div>
           <div class="rank-slot-info">
             <span class="rank-slot-title">${escapeHTML(c.name)}</span>
-            <span class="rank-slot-sub">${uniBadgeHTML(c)}</span>
+            <span class="rank-slot-sub">${c.universe}</span>
           </div>
           ${pillHTML}
         </button>`;

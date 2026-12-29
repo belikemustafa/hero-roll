@@ -70,8 +70,6 @@ export function heroCardHTML(
     subline?: string;
     hideTierTag?: boolean;
     neutral?: boolean;
-    inspectable?: boolean;
-    useInfoBtn?: boolean;
   } = {}
 ): string {
   const size = opts.size ?? "lg";
@@ -88,25 +86,13 @@ export function heroCardHTML(
   const showBurst = !fxDisabled && tier.id === "mythic";
   const showSparks = !fxDisabled && tier.id === "mythic";
   const showTilt = !fxDisabled && (tier.id === "epic" || tier.id === "legendary" || tier.id === "mythic");
-  const tierTag =
-    !isNeutral && !opts.hideTierTag && (tier.id === "legendary" || tier.id === "mythic")
-      ? `<span class="tier-ribbon-tag inline-tier-tag tier-tag-${tier.id}">${tier.shortTag}</span>`
-      : "";
+  const tierTag = !isNeutral && !opts.hideTierTag && (tier.id === "legendary" || tier.id === "mythic")
+    ? `<span class="tier-ribbon-tag tier-tag-${tier.id}">${tier.shortTag}</span>`
+    : "";
   const tierCls = isNeutral ? "tier-neutral" : `tier-${tier.id}`;
 
-  const canDirectInspect = opts.inspectable !== false && !opts.useInfoBtn;
-  const inspectAttrs = canDirectInspect
-    ? ` data-inspect-card="${c.id}"${isNeutral ? ' data-inspect-blind="1"' : ""}`
-    : "";
-  const infoChip =
-    opts.inspectable === false
-      ? ""
-      : opts.useInfoBtn
-      ? `<span role="button" tabindex="0" class="card-info-chip is-btn" data-inspect-btn="${c.id}"${isNeutral ? ' data-inspect-blind="1"' : ""} title="Tap for card details" aria-label="Inspect ${escapeHTML(c.name)}">i</span>`
-      : `<span class="card-info-chip" aria-hidden="true" title="Tap card to expand">i</span>`;
-
   return `
-    <div${frameId} class="hcard hcard-${size} ${tierCls}${spin}${extra}${canDirectInspect ? " is-inspectable" : ""}"${showTilt ? ' data-holo-tilt="1"' : ""}${inspectAttrs}>
+    <div${frameId} class="hcard hcard-${size} ${tierCls}${spin}${extra}"${showTilt ? ' data-holo-tilt="1"' : ""} data-inspect-card="${c.id}"${isNeutral ? ' data-inspect-blind="1"' : ""}>
       <div class="hcard-inner">
         <div class="hcard-art${pokeClass}">
           ${showBurst ? `<div class="tier-sunburst" aria-hidden="true"></div>` : ""}
@@ -114,74 +100,13 @@ export function heroCardHTML(
           ${showSweep ? `<div class="tier-sweep" aria-hidden="true"></div>` : ""}
           ${showSparks ? mythicSparksHTML() : ""}
           ${showTilt ? `<div class="tier-foil-glint" aria-hidden="true"></div>` : ""}
+          ${uniBadgeHTML(c, opts.uniId ?? "")}
+          ${tierTag}
+          ${opts.topRightPill ? `<span class="hcard-pill">${opts.topRightPill}</span>` : ""}
         </div>
         <div class="hcard-footer">
           <div${nameId} class="hcard-name" title="${escapeHTML(c.name)}">${escapeHTML(c.name)}</div>
-          <div class="hcard-meta-row">
-            ${uniBadgeHTML(c, opts.uniId ?? "")}
-            ${opts.topRightPill ? `<span class="hcard-pill-inline">${opts.topRightPill}</span>` : ""}
-            ${tierTag}
-            ${infoChip}
-          </div>
           ${opts.subline ? `<div class="hcard-sub">${opts.subline}</div>` : ""}
-        </div>
-      </div>
-    </div>
-  `;
-}
-
-/**
- * Option C Flush Banner Card helper (retained for optional views).
- */
-export function heroBannerCardHTML(
-  c: Character,
-  opts: {
-    neutral?: boolean;
-    spinning?: boolean;
-    frameId?: string;
-    imgId?: string;
-    nameId?: string;
-    uniId?: string;
-    subline?: string;
-    actionHTML?: string;
-  } = {}
-): string {
-  const isNeutral = Boolean(opts.neutral);
-  const tier = getCardTier(c.overall);
-  const spin = opts.spinning ? " spinning" : "";
-  const frameId = opts.frameId ? ` id="${opts.frameId}"` : "";
-  const nameId = opts.nameId ? ` id="${opts.nameId}"` : "";
-  const pokeClass = c.universe === "POKEMON" ? " poke-bg" : "";
-  const fxDisabled = isNeutral || document.documentElement.dataset.holoFx === "off";
-
-  const showSweep = !fxDisabled && (tier.id === "epic" || tier.id === "legendary" || tier.id === "mythic");
-  const showBurst = !fxDisabled && tier.id === "mythic";
-  const showSparks = !fxDisabled && tier.id === "mythic";
-  const showTilt = !fxDisabled && (tier.id === "epic" || tier.id === "legendary" || tier.id === "mythic");
-  const tierTag =
-    !isNeutral && (tier.id === "legendary" || tier.id === "mythic")
-      ? `<span class="tier-ribbon-tag inline-tier-tag tier-tag-${tier.id}">${tier.shortTag}</span>`
-      : "";
-  const tierCls = isNeutral ? "tier-neutral" : `tier-${tier.id}`;
-
-  return `
-    <div${frameId} class="hcard rank-banner-card ${tierCls}${spin}"${showTilt ? ' data-holo-tilt="1"' : ""}>
-      <div class="rank-banner-inner">
-        <div class="rank-banner-art${pokeClass}">
-          ${showBurst ? `<div class="tier-sunburst" aria-hidden="true"></div>` : ""}
-          ${portraitImgHTML(c, opts.imgId ?? "")}
-          ${showSweep ? `<div class="tier-sweep" aria-hidden="true"></div>` : ""}
-          ${showSparks ? mythicSparksHTML() : ""}
-          ${showTilt ? `<div class="tier-foil-glint" aria-hidden="true"></div>` : ""}
-        </div>
-        <div class="rank-banner-body">
-          <div class="rank-banner-badges">
-            ${uniBadgeHTML(c, opts.uniId ?? "")}
-            ${tierTag}
-          </div>
-          <div${nameId} class="rank-banner-name" title="${escapeHTML(c.name)}">${escapeHTML(c.name)}</div>
-          ${opts.subline ? `<div class="rank-banner-sub">${opts.subline}</div>` : ""}
-          ${opts.actionHTML ?? ""}
         </div>
       </div>
     </div>
@@ -234,7 +159,7 @@ export function initHoloTiltDelegation(): void {
 }
 
 // =========================================================================
-// GLOBAL TAP-TO-EXPAND CARD INFO INSPECTOR
+// TAP-TO-EXPAND CARD INFO MODAL (ZERO VISUAL CLUTTER ON BOARD CARDS)
 // =========================================================================
 const UNIVERSE_DESC: Record<string, string> = {
   MARVEL: "Marvel Comics & MCU",
@@ -259,13 +184,13 @@ function buildCardSummary(c: Character, blind: boolean): string {
   const origin = UNIVERSE_DESC[c.universe] ?? c.universe;
   const alignLabel = c.alignment === "ANTI-HERO" ? "Anti-Hero" : c.alignment === "VILLAIN" ? "Villain" : "Hero";
   if (blind) {
-    return `${origin} ${alignLabel}. Exact stats and rarity tier stay hidden while Hide Tiers is ON in Blind Mode so your ranking stays fair.`;
+    return `${origin} ${alignLabel}. Exact stats & rarity tier stay hidden while Hide Tiers is ON in Blind Mode.`;
   }
   const ranked = [...STAT_META_LIST].sort((a, b) => c.stats[b.key] - c.stats[a.key]);
   const top1 = ranked[0];
   const top2 = ranked[1];
   const tier = getCardTier(c.overall);
-  return `${origin} ${alignLabel} (${tier.label} tier · OVR ${c.overall}). Standout specialties: ${top1.label} (${c.stats[top1.key]}/20) and ${top2.label} (${c.stats[top2.key]}/20).`;
+  return `${origin} ${alignLabel} (${tier.label} · OVR ${c.overall}). Top stats: ${top1.label} (${c.stats[top1.key]}/20) & ${top2.label} (${c.stats[top2.key]}/20).`;
 }
 
 let inspectorDialog: HTMLDialogElement | null = null;
@@ -323,9 +248,7 @@ export function openCardInspector(c: Character, blind = false): void {
       <div class="inspect-hero-top">
         <div class="hcard inspect-art-frame ${tierCls}">
           <div class="hcard-inner">
-            <div class="hcard-art${pokeClass}">
-              ${portraitImgHTML(c)}
-            </div>
+            <div class="hcard-art${pokeClass}">${portraitImgHTML(c)}</div>
           </div>
         </div>
         <div class="inspect-hero-meta">
@@ -346,43 +269,20 @@ export function initCardInspector(lookupById: (id: string) => Character | undefi
   if (inspectorBound) return;
   inspectorBound = true;
 
-  // Capture phase for explicit info chips inside clickable buttons ($15 Dream Team, Spot the Fraud, K/P Roulette)
-  document.addEventListener(
-    "click",
-    (e) => {
-      const target = e.target as HTMLElement | null;
-      const btnEl = target?.closest<HTMLElement>("[data-inspect-btn]");
-      if (!btnEl) return;
-      e.preventDefault();
-      e.stopPropagation();
-      const id = btnEl.dataset.inspectBtn;
-      if (!id) return;
-      const char = lookupById(id);
-      if (char) {
-        onOpenSound?.();
-        openCardInspector(char, btnEl.dataset.inspectBlind === "1");
-      }
-    },
-    true
-  );
-
-  // Bubble phase for direct card taps on display cards & locked slots
   document.addEventListener("click", (e) => {
     const target = e.target as HTMLElement | null;
     if (!target) return;
-    if (target.closest("[data-inspect-btn]")) return;
-
     const cardEl = target.closest<HTMLElement>("[data-inspect-card]");
-    if (cardEl) {
-      if (cardEl.classList.contains("spinning")) return;
-      if (target.closest("button") && target.closest("button") !== cardEl) return;
-      const id = cardEl.dataset.inspectCard;
-      if (!id) return;
-      const char = lookupById(id);
-      if (char) {
-        onOpenSound?.();
-        openCardInspector(char, cardEl.dataset.inspectBlind === "1");
-      }
+    if (!cardEl) return;
+    if (cardEl.classList.contains("spinning")) return;
+    if (cardEl.id === "kp-roulette-frame") return; // Roulette tap locks card
+    if (target.closest("button") && target.closest("button") !== cardEl) return;
+    const id = cardEl.dataset.inspectCard;
+    if (!id) return;
+    const char = lookupById(id);
+    if (char) {
+      onOpenSound?.();
+      openCardInspector(char, cardEl.dataset.inspectBlind === "1");
     }
   });
 }

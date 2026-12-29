@@ -1,6 +1,6 @@
 import { drawDeck, type RngFn } from "../roster";
-import { UNIVERSE_META, type AppSettings, type Character, type StatKey } from "../types";
-import { escapeHTML, getCardTier, heroCardHTML, portraitImgHTML } from "../ui";
+import type { AppSettings, Character, StatKey } from "../types";
+import { escapeHTML, heroCardHTML, portraitImgHTML } from "../ui";
 
 export interface ModeHost {
   stageMount: HTMLElement;
@@ -68,12 +68,10 @@ interface BudgetClashRow {
 
 interface BudgetState {
   rows: BudgetOption[][]; // 5 roles x 3 price tiers ($5, $3, $1)
-  picks: (number | null)[]; // active drafter's chosen col index per role
-  p1LockedPicks: (number | null)[] | null; // saved privately once P1 locks in 2P mode
-  rivalPicks: BudgetOption[]; // rival $15 squad (VS CPU mode)
-  is2P: boolean; // 🤖 VS CPU vs 👥 2P PASS & PLAY
-  viewMode: "focus" | "grid"; // Option D role-by-role focus draft vs All-15 grid
-  activeRoleIdx: number; // 0..4 currently focused role
+  picks: (number | null)[]; // active drafter's picks
+  p1LockedPicks: (number | null)[] | null; // saved privately for 2P
+  rivalPicks: BudgetOption[]; // rival $15 squad (VS CPU)
+  is2P: boolean;
   phase: "p1_draft" | "handoff" | "p2_draft" | "clashing" | "done";
   clashRows: BudgetClashRow[];
   holoIds: Set<string>;
@@ -159,7 +157,7 @@ export class ExtraModesController {
   }
 
   // =======================================================================
-  // MODE: $15 DREAM TEAM — OPTION D (ROLE FOCUS + ALL-15 GRID) + 2P PASS & PLAY
+  // MODE: $15 DREAM TEAM (ORIGINAL 5-ROLE LAYOUT + 2P PASS & PLAY)
   // =======================================================================
   startBudget(forceNew = false, force2P?: boolean): void {
     this.stopTimers();
@@ -169,7 +167,6 @@ export class ExtraModesController {
     }
     const s = this.host.getSettings();
     const prev2P = this.budgetState?.is2P;
-    const prevView = this.budgetState?.viewMode ?? "grid";
     const is2P = force2P !== undefined ? force2P : prev2P !== undefined ? prev2P : s.twoPlayerMode;
     const rng = this.host.getRng("budget5role");
     const pool = drawDeck(s.selectedUniverses, 36, s.balancedMix, rng);
@@ -225,8 +222,6 @@ export class ExtraModesController {
       p1LockedPicks: null,
       rivalPicks,
       is2P,
-      viewMode: prevView,
-      activeRoleIdx: 0,
       phase: "p1_draft",
       clashRows: [],
       holoIds,
@@ -241,7 +236,6 @@ export class ExtraModesController {
     }, 0);
   }
 
-  /** Returns true if picking `col` in `rowIdx` keeps total <= $15 AND leaves >= $1 for every other unfilled role. */
   private canPickBudgetCell(st: BudgetState, rowIdx: number, col: number): boolean {
     const newPrice = st.rows[rowIdx][col].price;
     let spentOther = 0;
@@ -259,14 +253,13 @@ export class ExtraModesController {
     const st = this.budgetState;
     if (!st) return;
 
-    // 1) PRIVACY HANDOFF CURTAIN (2P MODE: P1 TEAM LOCKED & HIDDEN!)
     if (st.phase === "handoff") {
       this.host.stageMount.innerHTML = `
-        <section class="extra-stage budget-handoff-stage" aria-label="Pass the phone to Player 2">
+        <section class="extra-stage budget-handoff-stage" aria-label="Pass phone to Player 2">
           <div class="handoff-card budget-handoff-card">
             <div class="handoff-lock-badge">🔒 ZERO-PEEK PRIVACY SHIELD</div>
             <div class="handoff-title">PLAYER 1 TEAM LOCKED!</div>
-            <div class="handoff-sub">Player 1's 5 heroes are completely hidden.<br/>Hand the phone to <strong>PLAYER 2</strong> to draft their $15 team from the same board!</div>
+            <div class="handoff-sub">Player 1's picks are completely hidden.<br/>Pass the phone to <strong>PLAYER 2</strong> to draft their $15 team!</div>
             <button type="button" id="budgetStartP2Btn" class="comic-cta">▶ PLAYER 2 — BUILD YOUR $15 TEAM</button>
           </div>
         </section>
@@ -274,14 +267,12 @@ export class ExtraModesController {
       document.getElementById("budgetStartP2Btn")?.addEventListener("click", () => {
         st.phase = "p2_draft";
         st.picks = Array(5).fill(null);
-        st.activeRoleIdx = 0;
         this.host.sound.click();
         this.renderBudget();
       });
       return;
     }
 
-    // 2) CLASHING / DONE SHOWDOWN (P1 vs CPU OR P1 vs P2!)
     if (st.phase === "clashing" || st.phase === "done") {
       const p1Wins = st.clashRows.filter((r) => r.winner === "p1").length;
       const p2Wins = st.clashRows.filter((r) => r.winner === "p2").length;
@@ -289,8 +280,8 @@ export class ExtraModesController {
       const p2Total = st.clashRows.reduce((s, r) => s + r.p2Score, 0);
       const p1Spent = st.is2P && st.p1LockedPicks ? this.getBudgetSpent(st, st.p1LockedPicks) : this.getBudgetSpent(st);
       const p2Spent = st.is2P ? this.getBudgetSpent(st) : st.rivalPicks.reduce((s, o) => s + o.price, 0);
-      const leftLabel = st.is2P ? `🔵 P1 ($${p1Spent})` : `💰 YOUR $${p1Spent}`;
-      const rightLabel = st.is2P ? `🔴 P2 ($${p2Spent})` : `🤖 CPU ($${p2Spent})`;
+      const leftLabel = st.is2P ? `🔵 P1 ($${p1Spent})` : `💰 YOUR $${p1Spent} SQUAD`;
+      const rightLabel = st.is2P ? `🔴 P2 ($${p2Spent})` : `🤖 RIVAL $15 SQUAD`;
 
       let finalWinner: "p1" | "p2" | "tie" = "tie";
       if (p1Wins > p2Wins) finalWinner = "p1";
@@ -308,7 +299,7 @@ export class ExtraModesController {
         ? `🏆 YOUR $${p1Spent} TEAM WINS ${p1Wins}-${p2Wins}!`
         : finalWinner === "p2"
         ? `💀 RIVAL WINS ${p2Wins}-${p1Wins}!`
-        : `🤝 IT'S A TIE (${p1Total} vs ${p2Total})!`;
+        : `🤝 TIE GAME (${p1Total} vs ${p2Total})!`;
 
       this.host.stageMount.innerHTML = `
         <section class="extra-stage budget-clash-stage" aria-label="$15 Dream Team 5v5 Role Clash">
@@ -323,11 +314,11 @@ export class ExtraModesController {
               ${BUDGET_ROLES.map((role, i) => {
                 const row = st.clashRows[i];
                 if (!row) {
-                  return `<div class="kp-pair-row waiting"><span>${role.icon} ${role.label} (${role.stat.slice(0, 3)}) — REVEALING...</span></div>`;
+                  return `<div class="kp-pair-row waiting"><span>${role.icon} ${role.label} (${role.stat.slice(0, 3)}) — CLASHING...</span></div>`;
                 }
                 const rowCls = row.winner === "p1" ? "prot-win" : row.winner === "p2" ? "kill-win" : "tie-row";
                 const badgeCls = row.winner === "p1" ? "prot" : row.winner === "p2" ? "kill" : "tie";
-                const badgeLabel =
+                const badgeLbl =
                   row.winner === "tie"
                     ? `${role.icon} TIE`
                     : st.is2P
@@ -340,7 +331,7 @@ export class ExtraModesController {
                       <span class="kp-pair-name">$${row.p1.price} ${escapeHTML(row.p1.char.name)}</span>
                       <strong class="kp-pair-pts">${row.p1Score}</strong>
                     </div>
-                    <span class="kp-pair-badge ${badgeCls}">${badgeLabel}</span>
+                    <span class="kp-pair-badge ${badgeCls}">${badgeLbl}</span>
                     <div class="kp-pair-side right">
                       <strong class="kp-pair-pts">${row.p2Score}</strong>
                       <span class="kp-pair-name">$${row.p2.price} ${escapeHTML(row.p2.char.name)}</span>
@@ -370,229 +361,87 @@ export class ExtraModesController {
         this.startBudget(true, st.is2P);
       });
       document.getElementById("budgetShareBtn")?.addEventListener("click", () => {
-        const p1Names = st.clashRows.map((r) => `$${r.p1.price} ${r.p1.char.name}`).join(", ");
-        const msg = st.is2P
-          ? `HERO ROLL 💰 2P $15 Dream Team (${p1Wins}-${p2Wins} · ${p1Total} vs ${p2Total})! P1: ${p1Names}`
-          : `HERO ROLL 💰 $15 Dream Team (${p1Wins}-${p2Wins}): ${p1Names}`;
-        this.host.shareScore(msg);
+        const names = st.clashRows.map((r) => `$${r.p1.price} ${r.p1.char.name}`).join(", ");
+        this.host.shareScore(`HERO ROLL 💰 ${st.is2P ? "2P " : ""}$15 Dream Team (${p1Wins}-${p2Wins}): ${names}`);
       });
       return;
     }
 
-    // 3) DRAFT SCREEN (OPTION D ROLE-BY-ROLE FOCUS DRAFT + ALL-15 GRID TOGGLE)
     const spent = this.getBudgetSpent(st);
     const remaining = 15 - spent;
     const filledCount = st.picks.filter((x) => x !== null).length;
-    const canSubmit = filledCount === 5;
+    const canFight = filledCount === 5;
     const isP2Turn = st.is2P && st.phase === "p2_draft";
-    const submitLabel = st.is2P
+    const fightBtnLabel = st.is2P
       ? isP2Turn
-        ? canSubmit
-          ? "⚔️ REVEAL & FIGHT!"
-          : `⚔️ FIGHT (${filledCount}/5)`
-        : canSubmit
-        ? "🔒 LOCK P1 TEAM"
-        : `🔒 LOCK P1 (${filledCount}/5)`
-      : canSubmit
-      ? "⚔️ FIGHT 5v5!"
-      : `⚔️ FIGHT (${filledCount}/5)`;
-
-    const activeRole = BUDGET_ROLES[st.activeRoleIdx];
-
-    const bodyHTML =
-      st.viewMode === "focus"
-        ? `
-          <div class="budget-stepper" role="tablist" aria-label="Draft roles">
-            ${BUDGET_ROLES.map((role, idx) => {
-              const pickedCol = st.picks[idx];
-              const isAct = idx === st.activeRoleIdx;
-              return `
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected="${isAct}"
-                  class="budget-step-pill ${isAct ? "active" : ""} ${pickedCol !== null ? "filled" : ""}"
-                  data-bstep="${idx}"
-                >
-                  <span class="bstep-ic">${pickedCol !== null ? "✅" : role.icon}</span>
-                  <span class="bstep-lbl">${role.label}</span>
-                </button>`;
-            }).join("")}
-          </div>
-
-          <div class="budget-focus-banner ${isP2Turn ? "p2" : st.is2P ? "p1" : ""}">
-            ${st.is2P ? `<span class="bfocus-turn">${isP2Turn ? "🔴 P2" : "🔵 P1"}</span>` : ""}
-            <span>STEP ${st.activeRoleIdx + 1}/5 · PICK YOUR <strong>${activeRole.label}</strong> (${activeRole.stat})</span>
-          </div>
-
-          <div class="budget-focus-cards">
-            ${st.rows[st.activeRoleIdx]
-              .map((opt, colIdx) => {
-                const picked = st.picks[st.activeRoleIdx] === colIdx;
-                const allowed = picked || this.canPickBudgetCell(st, st.activeRoleIdx, colIdx);
-                const tier = getCardTier(opt.char.overall);
-                const fxDisabled = document.documentElement.dataset.holoFx === "off";
-                const showSweep = !fxDisabled && (tier.id === "epic" || tier.id === "legendary" || tier.id === "mythic");
-                return `
-                  <button
-                    type="button"
-                    class="hcard budget-focus-card tier-${tier.id} price-tier-${opt.price} ${picked ? "picked" : ""} ${!allowed ? "dimmed" : ""}"
-                    data-brow="${st.activeRoleIdx}"
-                    data-bcol="${colIdx}"
-                    aria-pressed="${picked}"
-                    ${allowed ? "" : "disabled"}
-                  >
-                    <div class="hcard-inner">
-                      <div class="hcard-art bfcard-art${opt.char.universe === "POKEMON" ? " poke-bg" : ""}">
-                        ${portraitImgHTML(opt.char)}
-                        ${showSweep ? `<div class="tier-sweep" aria-hidden="true"></div>` : ""}
-                      </div>
-                      <div class="hcard-footer bfcard-footer">
-                        <div class="bfcard-top-meta">
-                          <span class="bcard-price-inline p${opt.price}">$${opt.price}</span>
-                          <span class="slot-uni-tag" style="--uni-bg:${UNIVERSE_META[opt.char.universe].bg};--uni-fg:${UNIVERSE_META[opt.char.universe].color}">${UNIVERSE_META[opt.char.universe].label}</span>
-                          <span role="button" tabindex="0" class="card-info-chip is-btn" data-inspect-btn="${opt.char.id}" title="Card info">i</span>
-                        </div>
-                        <div class="bfcard-name" title="${escapeHTML(opt.char.name)}">${escapeHTML(opt.char.name)}</div>
-                        <div class="bfcard-stat-row">
-                          <span class="bfcard-stat">${activeRole.stat.slice(0, 3)} ${opt.char.stats[activeRole.stat]}</span>
-                          ${picked ? `<span class="bfcard-check">✓</span>` : ""}
-                        </div>
-                      </div>
-                    </div>
-                  </button>`;
-              })
-              .join("")}
-          </div>
-
-          <div class="budget-squad-tray">
-            <span class="btray-label">${isP2Turn ? "🔴 P2 TEAM" : st.is2P ? "🔵 P1 TEAM" : "YOUR TEAM"}</span>
-            <div class="btray-slots">
-              ${BUDGET_ROLES.map((role, idx) => {
-                const pickedCol = st.picks[idx];
-                const opt = pickedCol !== null ? st.rows[idx][pickedCol] : null;
-                return `
-                  <button type="button" class="btray-slot ${opt ? "filled" : ""} ${idx === st.activeRoleIdx ? "active" : ""}" data-bstep="${idx}" title="${role.label}">
-                    ${
-                      opt
-                        ? `<div class="btray-thumb${opt.char.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(opt.char)}</div><span class="btray-price p${opt.price}">$${opt.price}</span>`
-                        : `<span class="btray-empty">${role.icon}</span>`
-                    }
-                  </button>`;
-              }).join("")}
-            </div>
-          </div>
-        `
-        : `
-          <div class="budget-role-board">
-            ${BUDGET_ROLES.map((role, rIdx) => {
-              const chosenCol = st.picks[rIdx];
-              return `
-                <div class="budget-role-row">
-                  <div class="budget-role-tag">
-                    <span>${role.icon}</span>
-                    <strong>${role.label}</strong>
-                    <small>${role.stat.slice(0, 3)}</small>
-                  </div>
-                  <div class="budget-role-opts">
-                    ${st.rows[rIdx]
-                      .map((opt, colIdx) => {
-                        const picked = chosenCol === colIdx;
-                        const allowed = picked || this.canPickBudgetCell(st, rIdx, colIdx);
-                        const uMeta = UNIVERSE_META[opt.char.universe];
-                        return `
-                          <button
-                            type="button"
-                            class="budget-opt-btn tier-${opt.price} ${picked ? "picked" : ""} ${!allowed ? "dimmed" : ""}"
-                            data-brow="${rIdx}"
-                            data-bcol="${colIdx}"
-                            aria-pressed="${picked}"
-                            ${allowed ? "" : "disabled"}
-                          >
-                            <div class="bopt-img${opt.char.universe === "POKEMON" ? " poke-bg" : ""}">
-                              ${portraitImgHTML(opt.char)}
-                            </div>
-                            <div class="bopt-info">
-                              <div class="bopt-name-row">
-                                <span class="bopt-name">${escapeHTML(opt.char.name)}</span>
-                              </div>
-                              <div class="bopt-meta-row">
-                                <span class="bcard-price-inline p${opt.price}">$${opt.price}</span>
-                                <span class="slot-uni-tag" style="--uni-bg:${uMeta.bg};--uni-fg:${uMeta.color}">${uMeta.label}</span>
-                                ${picked ? `<span class="bfcard-check">✓</span>` : `<span role="button" tabindex="0" class="card-info-chip is-btn" data-inspect-btn="${opt.char.id}" title="Card info">i</span>`}
-                              </div>
-                            </div>
-                          </button>`;
-                      })
-                      .join("")}
-                  </div>
-                </div>`;
-            }).join("")}
-          </div>
-        `;
+        ? `⚔️ FIGHT 5v5 ${canFight ? "!" : `(${filledCount}/5)`}`
+        : `🔒 LOCK P1 ${canFight ? "!" : `(${filledCount}/5)`}`
+      : `⚔️ FIGHT 5v5 ${canFight ? "!" : `(${filledCount}/5)`}`;
 
     this.host.stageMount.innerHTML = `
-      <section class="extra-stage budget-role-stage ${st.viewMode === "focus" ? "is-focus" : "is-grid"}" aria-label="$15 Dream Team 5-Role Draft">
-        <div class="budget-hud budget-hud-slim">
+      <section class="extra-stage budget-role-stage" aria-label="$15 Dream Team 5-Role Draft">
+        <div class="budget-hud">
           <div class="budget-wallet">
-            ${st.is2P ? `<span class="budget-p-badge ${isP2Turn ? "p2" : "p1"}">${isP2Turn ? "P2" : "P1"}</span>` : ""}
+            <span class="wallet-label">${st.is2P ? (isP2Turn ? "🔴 P2" : "🔵 P1") : "BUDGET"}</span>
             <strong class="wallet-amt ${remaining === 0 ? "empty" : ""}">$${remaining}</strong>
-            <span class="wallet-sub">/ $15</span>
+            <span class="wallet-sub">/ $15 · PICK 1 PER ROLE (${filledCount}/5)</span>
           </div>
           <div class="budget-actions">
             ${
               !isP2Turn
-                ? `<div class="budget-mode-seg" role="group" aria-label="1P or 2P mode">
-                    <button type="button" class="bseg-btn" data-bmode="cpu" aria-pressed="${!st.is2P}">🤖 CPU</button>
-                    <button type="button" class="bseg-btn" data-bmode="2p" aria-pressed="${st.is2P}">👥 2P</button>
-                  </div>`
+                ? `<button type="button" id="budget2PToggle" class="comic-btn-sm ${st.is2P ? "primary" : ""}" aria-pressed="${st.is2P}">${st.is2P ? "👥 2P: ON" : "👥 2P"}</button>`
                 : ""
             }
-            <button type="button" id="budgetViewToggle" class="comic-btn-sm" title="Switch between giant focus cards and all-15 grid">
-              ${st.viewMode === "focus" ? "⊞ ALL 15" : "🃏 FOCUS"}
-            </button>
-            ${
-              !isP2Turn
-                ? `<button type="button" id="budgetRerollBtn" class="comic-btn-sm" title="Deal a fresh 15-hero board">🎲</button>`
-                : ""
-            }
-            <button type="button" id="budgetFightBtn" class="comic-btn-sm primary" ${canSubmit ? "" : "disabled"}>
-              ${submitLabel}
+            <button type="button" id="budgetClearBtn" class="comic-btn-sm" ${filledCount === 0 ? "disabled" : ""}>CLEAR</button>
+            ${!isP2Turn ? `<button type="button" id="budgetRerollBtn" class="comic-btn-sm">🎲 NEW BOARD</button>` : ""}
+            <button type="button" id="budgetFightBtn" class="comic-btn-sm primary" ${canFight ? "" : "disabled"}>
+              ${fightBtnLabel}
             </button>
           </div>
         </div>
-        ${bodyHTML}
+
+        <div class="budget-role-board">
+          ${BUDGET_ROLES.map((role, rIdx) => {
+            const chosenCol = st.picks[rIdx];
+            return `
+              <div class="budget-role-row">
+                <div class="budget-role-tag">
+                  <span>${role.icon}</span>
+                  <strong>${role.label}</strong>
+                  <small>${role.stat.slice(0, 3)}</small>
+                </div>
+                <div class="budget-role-opts">
+                  ${st.rows[rIdx]
+                    .map((opt, colIdx) => {
+                      const picked = chosenCol === colIdx;
+                      const allowed = picked || this.canPickBudgetCell(st, rIdx, colIdx);
+                      return `
+                        <button
+                          type="button"
+                          class="budget-opt-btn tier-${opt.price} ${picked ? "picked" : ""} ${!allowed ? "dimmed" : ""}"
+                          data-brow="${rIdx}"
+                          data-bcol="${colIdx}"
+                          aria-pressed="${picked}"
+                          ${allowed ? "" : "disabled"}
+                        >
+                          <div class="bopt-img${opt.char.universe === "POKEMON" ? " poke-bg" : ""}">
+                            ${portraitImgHTML(opt.char)}
+                            <span class="bcard-price">$${opt.price}</span>
+                            ${picked ? `<span class="bcard-check">✓</span>` : ""}
+                          </div>
+                          <div class="bopt-info">
+                            <span class="bopt-name">${escapeHTML(opt.char.name)}</span>
+                            <span class="bopt-stat">${role.stat.slice(0, 3)} ${opt.char.stats[role.stat]} · OVR ${opt.char.overall}</span>
+                          </div>
+                        </button>`;
+                    })
+                    .join("")}
+                </div>
+              </div>`;
+          }).join("")}
+        </div>
       </section>
     `;
-
-    this.host.stageMount.querySelectorAll<HTMLButtonElement>("[data-bstep]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        st.activeRoleIdx = Number(btn.dataset.bstep);
-        this.host.sound.click();
-        this.renderBudget();
-      });
-    });
-
-    this.host.stageMount.querySelectorAll<HTMLButtonElement>("[data-bmode]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const want2P = btn.dataset.bmode === "2p";
-        if (want2P === st.is2P) return;
-        st.is2P = want2P;
-        st.phase = "p1_draft";
-        st.picks = Array(5).fill(null);
-        st.p1LockedPicks = null;
-        st.activeRoleIdx = 0;
-        this.host.sound.click();
-        this.host.showToast(want2P ? "👥 2-Player Pass & Play ON — Player 1 drafts first!" : "🤖 Switched to VS CPU mode");
-        this.renderBudget();
-      });
-    });
-
-    document.getElementById("budgetViewToggle")?.addEventListener("click", () => {
-      st.viewMode = st.viewMode === "focus" ? "grid" : "focus";
-      this.host.sound.click();
-      this.renderBudget();
-    });
 
     this.host.stageMount.querySelectorAll<HTMLButtonElement>("[data-brow]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -605,30 +454,35 @@ export class ExtraModesController {
           if (!this.canPickBudgetCell(st, rIdx, colIdx)) return;
           st.picks[rIdx] = colIdx;
           this.host.sound.lock(st.rows[rIdx][colIdx].price === 5);
-          // Smoothly advance to next open role in Focus View
-          if (st.viewMode === "focus") {
-            const nextOpen = st.picks.findIndex((p, i) => i > rIdx && p === null);
-            const wrapOpen = st.picks.findIndex((p) => p === null);
-            if (nextOpen >= 0) st.activeRoleIdx = nextOpen;
-            else if (wrapOpen >= 0) st.activeRoleIdx = wrapOpen;
-          }
         }
         this.renderBudget();
       });
     });
 
+    document.getElementById("budget2PToggle")?.addEventListener("click", () => {
+      st.is2P = !st.is2P;
+      st.phase = "p1_draft";
+      st.picks = Array(5).fill(null);
+      st.p1LockedPicks = null;
+      this.host.sound.click();
+      this.host.showToast(st.is2P ? "👥 2P Pass & Play ON — Player 1 drafts first!" : "🤖 Switched to VS CPU");
+      this.renderBudget();
+    });
+
+    document.getElementById("budgetClearBtn")?.addEventListener("click", () => {
+      st.picks = Array(5).fill(null);
+      this.host.sound.click();
+      this.renderBudget();
+    });
     document.getElementById("budgetRerollBtn")?.addEventListener("click", () => {
       this.host.sound.reroll();
       this.startBudget(true, st.is2P);
     });
-
     document.getElementById("budgetFightBtn")?.addEventListener("click", () => {
       if (st.picks.some((x) => x === null)) return;
       if (st.is2P && st.phase === "p1_draft") {
-        // Lock Player 1's picks privately and display zero-peek privacy curtain!
         st.p1LockedPicks = [...st.picks];
         st.picks = Array(5).fill(null);
-        st.activeRoleIdx = 0;
         st.phase = "handoff";
         this.host.sound.lock(true);
         this.renderBudget();
@@ -1071,7 +925,6 @@ export class ExtraModesController {
                     size: "lg",
                     topRightPill: pill,
                     neutral: !revealed && this.host.getSettings().hideRarityInBlind,
-                    useInfoBtn: !revealed,
                   })}
                 </button>`;
             })

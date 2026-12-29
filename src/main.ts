@@ -33,7 +33,7 @@ import {
   type GameMode,
   type KPVerdictMode,
 } from "./types";
-import { copyToClipboard, escapeHTML, getCardTier, heroBannerCardHTML, heroCardHTML, initHoloTiltDelegation, portraitImgHTML } from "./ui";
+import { copyToClipboard, escapeHTML, getCardTier, heroBannerCardHTML, initHoloTiltDelegation, portraitImgHTML } from "./ui";
 
 const staleModes = new Set<GameMode>();
 
@@ -608,42 +608,82 @@ async function runStatTally(): Promise<void> {
   render();
 }
 
+const STAT_ICONS: Record<StatKey, string> = {
+  STRENGTH: "💪",
+  SPEED: "⚡",
+  MAGIC: "✨",
+  COMBAT: "🥊",
+  TECH: "🔧",
+  INTELLIGENCE: "🧠",
+  POWER: "🔥",
+};
+
 function renderStatMode(): void {
   if (renderTwoPHandoffIfNeeded(() => startNewStatGame(true))) return;
 
+  const liveScore =
+    statState.tallying || statState.complete
+      ? statState.displayedScore
+      : STATS.reduce((sum, s) => sum + (statState.assigned[s.key]?.stats[s.key] ?? 0), 0);
   const won = statState.displayedScore >= statState.targetThreat;
-  const renderSlotRow = (row: 1 | 2) =>
-    STATS.filter((s) => s.row === row)
-      .map((s) => {
-        const c = statState.assigned[s.key];
-        const slam = statState.justSlammedStat === s.key ? "slam" : "";
-        const lit = statState.tallyActiveStat === s.key ? "tally-lit" : "";
-        const tierCls = c ? `slot-tier-${getCardTier(c.overall).id}` : "";
-        return `
-          <div class="stat-col">
-            <div class="stat-col-label" style="--stat-c:${s.color}">${s.short}</div>
-            <button
-              type="button"
-              class="stat-slot ${c ? `filled ${tierCls}` : "open"} ${slam} ${lit}"
-              data-stat-slot="${s.key}"
-              ${c || statState.spinning || statState.tallying || statState.complete ? "disabled" : ""}
-            >
-              ${
-                c
-                  ? `<div class="slot-art${c.universe === "POKEMON" ? " poke-bg" : ""}">
-                      ${portraitImgHTML(c)}
-                      <span class="slot-score ${c.stats[s.key] >= 19 ? "crit" : ""}">${c.stats[s.key]}</span>
-                    </div>
-                    <div class="slot-footer-name">${escapeHTML(c.name)}</div>`
-                  : `<span class="slot-plus">+</span><span class="slot-empty-lbl">${s.label}</span>`
-              }
-            </button>
-          </div>`;
-      })
-      .join("");
+  const pct = Math.min(100, Math.round((liveScore / Math.max(1, statState.targetThreat)) * 100));
+  const bossTier = getCardTier(statState.target.overall);
 
-  const centerAction = statState.complete
-    ? `<div class="outcome-banner">
+  const tilesHTML = STATS.map((s) => {
+    const c = statState.assigned[s.key];
+    const slam = statState.justSlammedStat === s.key ? "slam" : "";
+    const lit = statState.tallyActiveStat === s.key ? "tally-lit" : "";
+    const tierCls = c ? `slot-tier-${getCardTier(c.overall).id}` : "";
+    const ic = STAT_ICONS[s.key];
+
+    if (c) {
+      const val = c.stats[s.key];
+      return `
+        <button
+          type="button"
+          class="stat-thumb-tile filled ${tierCls} ${slam} ${lit}"
+          data-stat-slot="${s.key}"
+          style="--stat-c:${s.color}"
+          disabled
+        >
+          <div class="stt-img${c.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(c)}</div>
+          <div class="stt-meta">
+            <span class="stt-name">${escapeHTML(c.name)}</span>
+            <span class="stt-sub">${ic} ${s.short}</span>
+          </div>
+          <span class="stt-val ${val >= 19 ? "crit" : ""}">${val}</span>
+        </button>`;
+    }
+
+    return `
+      <button
+        type="button"
+        class="stat-thumb-tile open ${slam} ${lit}"
+        data-stat-slot="${s.key}"
+        style="--stat-c:${s.color}"
+        ${statState.spinning || statState.tallying || statState.complete ? "disabled" : ""}
+      >
+        <span class="stt-open-icon">${ic}</span>
+        <div class="stt-meta">
+          <span class="stt-open-lbl">${s.label}</span>
+          <span class="stt-open-sub">TAP TO LOCK</span>
+        </div>
+        <span class="stt-tap-chip">${s.short}</span>
+      </button>`;
+  }).join("");
+
+  const meterTileHTML = `
+    <div class="stat-meter-tile ${liveScore >= statState.targetThreat ? "beaten" : ""}">
+      <div class="smt-top">
+        <span class="smt-label">TOTAL POWER</span>
+        <strong class="smt-nums">${liveScore} / ${statState.targetThreat}</strong>
+      </div>
+      <div class="smt-track"><div class="smt-fill" style="inline-size:${pct}%"></div></div>
+      <div class="smt-sub">${statState.synergyLabel || (liveScore >= statState.targetThreat ? "🔥 BOSS BEATEN!" : `${Math.max(0, statState.targetThreat - liveScore)} TO BEAT BOSS`)}</div>
+    </div>`;
+
+  const middleHTML = statState.complete
+    ? `<div class="outcome-banner stat-outcome-compact">
         <div class="outcome-word ${won ? "" : "defeat"}">${won ? "🏆 VICTORY!" : "💀 DEFEATED!"}</div>
         <div class="outcome-sub">${statState.displayedScore} vs ${statState.targetThreat}${statState.synergyLabel ? ` · ${statState.synergyLabel}` : ""}</div>
         ${renderTwoPResultPill()}
@@ -652,62 +692,47 @@ function renderStatMode(): void {
           <button type="button" id="statPlayAgain" class="comic-cta">↻ PLAY AGAIN</button>
         </div>
       </div>`
-    : `<div class="draw-dock-row">
-        ${heroCardHTML(statState.current, {
-          size: "lg",
-          isHolo: isHoloCard(statState.current.id),
-          spinning: statState.spinning,
-          frameId: "stat-draw-frame",
-          imgId: "stat-draw-img",
-          nameId: "stat-draw-name",
-          uniId: "stat-draw-uni",
-        })}
-        <div class="draw-dock-controls">
+    : heroBannerCardHTML(statState.current, {
+        spinning: statState.spinning,
+        frameId: "stat-draw-frame",
+        imgId: "stat-draw-img",
+        nameId: "stat-draw-name",
+        uniId: "stat-draw-uni",
+        subline: "TAP A STAT TILE BELOW TO ASSIGN",
+        actionHTML: `
+          <button type="button" id="statRerollBtn" class="comic-cta primary rank-skip-btn" ${statState.rerollsLeft <= 0 || statState.spinning || statState.tallying ? "disabled" : ""}>
+            🎲 REROLL (${statState.rerollsLeft} LEFT)
+          </button>`,
+      });
+
+  stageMount.innerHTML = `
+    <section class="stat-game-opt2" aria-label="7-Stat Roll">
+      <div class="stat-boss-strip boss-tier-${bossTier.id}">
+        <div class="sbs-left">
+          <div class="sbs-avatar${statState.target.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(statState.target)}</div>
+          <div class="sbs-info">
+            <div class="sbs-name">👑 BOSS: ${escapeHTML(statState.target.name)}</div>
+            <div class="sbs-sub">TARGET ⚡ ${statState.targetThreat} · SCORE ${liveScore}</div>
+          </div>
+        </div>
+        <div class="sbs-controls">
           <div class="diff-mini-bar" role="group" aria-label="Difficulty">
             ${(["NORMAL", "HARD", "NIGHTMARE"] as Difficulty[])
               .map(
-                (d) => `<button type="button" class="diff-mini-btn diff-${d.toLowerCase()}" data-stat-diff="${d}" aria-pressed="${settings.difficulty === d}">${d === "NIGHTMARE" ? "🔥 NIGHTMARE" : d}</button>`
+                (d) =>
+                  `<button type="button" class="diff-mini-btn diff-${d.toLowerCase()}" data-stat-diff="${d}" aria-pressed="${settings.difficulty === d}">${d === "NIGHTMARE" ? "🔥 NM" : d === "NORMAL" ? "NORM" : d}</button>`
               )
               .join("")}
           </div>
-          <div class="action-ribbon compact-ribbon">TAP A STAT SLOT BELOW!</div>
-          <div class="dock-btn-pair">
-            <button type="button" id="statRerollBtn" class="comic-btn-sm primary" ${statState.rerollsLeft <= 0 || statState.spinning || statState.tallying ? "disabled" : ""}>
-              🎲 REROLL (${statState.rerollsLeft})
-            </button>
-            <button type="button" id="statSwapBossBtn" class="comic-btn-sm">
-              🎯 NEW BOSS
-            </button>
-          </div>
-        </div>
-      </div>`;
-
-  stageMount.innerHTML = `
-    <section class="stat-game-v4" aria-label="7-Stat Roll">
-      <div class="stat-top-bar">
-        <div class="boss-compact">
-          ${heroCardHTML(statState.target, {
-            size: "md",
-            topRightPill: `⚡ ${statState.targetThreat}`,
-            subline: `BOSS · ${settings.difficulty}`,
-          })}
-        </div>
-        <div class="stat-center-dock">${centerAction}</div>
-        <div class="score-compact">
-          <div class="score-tile">
-            <span class="score-big">${statState.targetThreat}</span>
-            <span class="score-ribbon threat">THREAT</span>
-          </div>
-          <div class="score-tile">
-            <span class="score-big">${statState.displayedScore}</span>
-            <span class="score-ribbon yours">YOURS</span>
-          </div>
+          <button type="button" id="statSwapBossBtn" class="comic-btn-sm sbs-boss-btn" title="Roll a new Boss">🎯</button>
         </div>
       </div>
 
-      <div class="stat-board-v4">
-        <div class="stat-row row-4">${renderSlotRow(1)}</div>
-        <div class="stat-row row-3">${renderSlotRow(2)}</div>
+      <div class="stat-banner-wrap">${middleHTML}</div>
+
+      <div class="stat-thumb-grid">
+        ${tilesHTML}
+        ${meterTileHTML}
       </div>
     </section>
   `;
@@ -989,30 +1014,46 @@ function renderKPMode(): void {
     const isActive = kpState.subMode === "roulette" && !kpState.complete && !kpState.clashing && kpState.nextIdx === idx;
     const pickable = kpState.subMode === "blind" && !c && !kpState.spinning && !kpState.complete && !kpState.clashing;
     const slam = kpState.justSlammedIdx === idx ? "slam" : "";
+
+    if (c) {
+      return `
+        <button type="button" class="kp-roster-tile filled ${side} ${slam}" data-kp-slot="${idx}" disabled>
+          <span class="krt-num ${side}">#${idx + 1}</span>
+          <div class="krt-img${c.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(c)}</div>
+          <span class="krt-name" title="${escapeHTML(c.name)}">${escapeHTML(c.name)}</span>
+        </button>`;
+    }
+
     return `
-      <div class="kp-slot-row">
-        <span class="kp-num ${side}">${idx + 1}</span>
-        <button
-          type="button"
-          class="kp-slot ${c ? "filled" : ""} ${isActive ? "active-target" : ""} ${pickable ? "pickable" : ""} ${slam}"
-          data-kp-slot="${idx}"
-          ${pickable ? "" : "disabled"}
-        >
-          ${c ? portraitImgHTML(c) : `<span class="kp-slot-num-inside">${idx + 1}</span>`}
-        </button>
-        <span class="kp-mini-name">${c ? escapeHTML(c.name) : side === "kill" ? "Killer" : "Protector"}</span>
-      </div>`;
+      <button
+        type="button"
+        class="kp-roster-tile open ${side} ${isActive ? "active-target" : ""} ${pickable ? "pickable" : ""} ${slam}"
+        data-kp-slot="${idx}"
+        ${pickable ? "" : "disabled"}
+      >
+        <span class="krt-num ${side}">#${idx + 1}</span>
+        <span class="krt-open-lbl">${isActive ? "ACTIVE SLOT" : pickable ? "TAP TO LOCK" : side === "kill" ? "KILLER" : "PROTECTOR"}</span>
+      </button>`;
   };
 
-  const ladderHTML = `
-    <div class="kp-ladder">
-      ${[0, 1, 2, 3, 4].map((i) => renderSlot(i, "kill")).join("")}
-      <div class="kp-divider">
-        <div class="kp-divider-top">💀 TRYING TO KILL YOU</div>
-        <div class="kp-divider-beam"></div>
-        <div class="kp-divider-bot">🛡️ PROTECTING YOU</div>
+  const rosterGridHTML = `
+    <div class="kp-roster-grid">
+      <div class="kp-roster-col">
+        <div class="kp-col-head kill">💀 KILLERS (1–5)</div>
+        ${[0, 1, 2, 3, 4].map((i) => renderSlot(i, "kill")).join("")}
       </div>
-      ${[5, 6, 7, 8, 9].map((i) => renderSlot(i, "protect")).join("")}
+      <div class="kp-roster-col">
+        <div class="kp-col-head protect">🛡️ PROTECTORS (6–10)</div>
+        ${[5, 6, 7, 8, 9].map((i) => renderSlot(i, "protect")).join("")}
+      </div>
+    </div>`;
+
+  const topTogglesHTML = `
+    <div class="kp-opt2-bar" role="group" aria-label="Kill/Protect mode controls">
+      <button type="button" class="submode-pill" data-kp-sub="roulette" aria-pressed="${kpState.subMode === "roulette"}">⚡ ROULETTE</button>
+      <button type="button" class="submode-pill" data-kp-sub="blind" aria-pressed="${kpState.subMode === "blind"}">🎯 BLIND</button>
+      <button type="button" class="verdict-pill" data-kp-verdict="knockout" aria-pressed="${settings.kpVerdictMode === "knockout"}">⚔️ 1v1 KO</button>
+      <button type="button" class="verdict-pill" data-kp-verdict="total" aria-pressed="${settings.kpVerdictMode === "total"}">📊 TOTAL</button>
     </div>`;
 
   const verdictToggleHTML = `
@@ -1021,15 +1062,15 @@ function renderKPMode(): void {
       <button type="button" class="verdict-pill" data-kp-verdict="total" aria-pressed="${settings.kpVerdictMode === "total"}">📊 TOTAL SCORE</button>
     </div>`;
 
-  let rightHTML = "";
   if (kpState.clashing || kpState.complete) {
+    let verdictHTML = "";
     if (settings.kpVerdictMode === "total" && kpState.complete) {
       const { killTotal, protTotal, killMVP, protMVP, survived } = computeKPTotalScore();
       const total = Math.max(1, killTotal + protTotal);
       const killPct = Math.round((killTotal / total) * 100);
       const protPct = 100 - killPct;
 
-      rightHTML = `
+      verdictHTML = `
         ${verdictToggleHTML}
         <div class="kp-verdict-box">
           <div class="outcome-word ${survived ? "" : "defeat"}">${survived ? "🛡️ YOU SURVIVED!" : "💀 ELIMINATED!"}</div>
@@ -1062,7 +1103,7 @@ function renderKPMode(): void {
       const protWins = kpState.clashPairs.filter((p) => p.protectedWon).length;
       const killWins = kpState.clashPairs.length - protWins;
       const survived = protWins >= 3;
-      rightHTML = `
+      verdictHTML = `
         ${kpState.complete ? verdictToggleHTML : ""}
         <div class="kp-clash-panel">
           <div class="kp-clash-head">
@@ -1107,45 +1148,48 @@ function renderKPMode(): void {
           }
         </div>`;
     }
+
+    stageMount.innerHTML = `
+      <section class="kp-game-opt2 is-verdict" aria-label="Kill or Protect Verdict">
+        <div class="kp-verdict-wrap">${verdictHTML}</div>
+      </section>
+    `;
   } else {
     const isKillPhase = kpState.subMode === "roulette" && kpState.nextIdx < 5;
-    rightHTML = `
-      <div class="kp-top-toggles">
-        <div class="kp-submode-bar" role="group" aria-label="Kill/Protect pick style">
-          <button type="button" class="submode-pill" data-kp-sub="roulette" aria-pressed="${kpState.subMode === "roulette"}">⚡ ROULETTE</button>
-          <button type="button" class="submode-pill" data-kp-sub="blind" aria-pressed="${kpState.subMode === "blind"}">🎯 BLIND PICK</button>
-        </div>
-        ${verdictToggleHTML}
-      </div>
-      <div class="kp-phase-tag ${kpState.subMode === "blind" ? "protect" : isKillPhase ? "kill" : "protect"}">
-        ${kpState.subMode === "blind" ? "TAP ANY OPEN SLOT 1–10 TO LOCK CARD!" : isKillPhase ? `SLOT #${kpState.nextIdx + 1} · TRYING TO KILL YOU!` : `SLOT #${kpState.nextIdx + 1} · PROTECTING YOU!`}
-      </div>
-      ${heroCardHTML(kpState.current, {
-        size: "xl",
-        isHolo: isHoloCard(kpState.current.id),
-        neutral: kpState.subMode === "blind" && settings.hideRarityInBlind,
-        spinning: kpState.subMode === "roulette" || kpState.spinning,
-        frameId: "kp-roulette-frame",
-        imgId: "kp-roulette-img",
-        nameId: "kp-roulette-name",
-        uniId: "kp-roulette-uni",
-      })}
-      ${
-        kpState.subMode === "roulette"
-          ? `<div class="kp-controls">
-              <button type="button" id="kpLockBtn" class="comic-cta" ${kpState.autoRunning ? "disabled" : ""}>💥 LOCK #${kpState.nextIdx + 1}!</button>
-              <button type="button" id="kpAutoBtn" class="comic-cta secondary" ${kpState.autoRunning ? "disabled" : ""}>🎬 AUTO FILTER</button>
-            </div>`
-          : ""
-      }`;
-  }
+    const sublineText =
+      kpState.subMode === "blind"
+        ? "🎯 TAP ANY OPEN SLOT (#1–10) BELOW!"
+        : isKillPhase
+        ? `💀 SLOT #${kpState.nextIdx + 1} · TRYING TO KILL YOU!`
+        : `🛡️ SLOT #${kpState.nextIdx + 1} · PROTECTING YOU!`;
 
-  stageMount.innerHTML = `
-    <section class="kp-game" aria-label="Kill or Protect">
-      ${ladderHTML}
-      <div class="kp-stage">${rightHTML}</div>
-    </section>
-  `;
+    const actionHTML =
+      kpState.subMode === "roulette"
+        ? `<div class="kp-banner-actions">
+            <button type="button" id="kpLockBtn" class="comic-cta kp-ban-btn" ${kpState.autoRunning ? "disabled" : ""}>💥 LOCK #${kpState.nextIdx + 1}!</button>
+            <button type="button" id="kpAutoBtn" class="comic-cta secondary kp-ban-btn" ${kpState.autoRunning ? "disabled" : ""}>🎬 AUTO</button>
+          </div>`
+        : `<button type="button" id="kpBlindFxToggle" class="comic-btn-sm kp-blind-fx-btn" aria-pressed="${settings.hideRarityInBlind}">${settings.hideRarityInBlind ? "🙈 HIDE TIERS: ON" : "✨ SHOW TIERS: ON"}</button>`;
+
+    stageMount.innerHTML = `
+      <section class="kp-game-opt2" aria-label="Kill or Protect">
+        ${topTogglesHTML}
+        <div class="kp-banner-wrap">
+          ${heroBannerCardHTML(kpState.current, {
+            neutral: kpState.subMode === "blind" && settings.hideRarityInBlind,
+            spinning: kpState.subMode === "roulette" || kpState.spinning,
+            frameId: "kp-roulette-frame",
+            imgId: "kp-roulette-img",
+            nameId: "kp-roulette-name",
+            uniId: "kp-roulette-uni",
+            subline: sublineText,
+            actionHTML,
+          })}
+        </div>
+        ${rosterGridHTML}
+      </section>
+    `;
+  }
 
   stageMount.querySelectorAll<HTMLButtonElement>("[data-kp-sub]").forEach((b) =>
     b.addEventListener("click", () => {
@@ -1169,11 +1213,25 @@ function renderKPMode(): void {
       if (kpState.subMode === "blind") lockBlindKPSlot(Number(b.dataset.kpSlot));
     })
   );
-  document.getElementById("kpLockBtn")?.addEventListener("click", lockNextKPRoulette);
+  document.getElementById("kpLockBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    lockNextKPRoulette();
+  });
+  document.getElementById("kpAutoBtn")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    void runKPAutoFilter();
+  });
+  document.getElementById("kpBlindFxToggle")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    settings.hideRarityInBlind = !settings.hideRarityInBlind;
+    saveSettings(settings);
+    sound.click();
+    showToast(settings.hideRarityInBlind ? "🙈 Rarity FX hidden in blind modes" : "✨ Rarity FX shown in blind modes");
+    render();
+  });
   document.getElementById("kp-roulette-frame")?.addEventListener("click", () => {
     if (kpState.subMode === "roulette" && !kpState.autoRunning) lockNextKPRoulette();
   });
-  document.getElementById("kpAutoBtn")?.addEventListener("click", () => void runKPAutoFilter());
   document.getElementById("kpPlayAgainBtn")?.addEventListener("click", () => {
     sound.reroll();
     startNewKPGame(kpState.subMode);

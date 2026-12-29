@@ -3384,18 +3384,18 @@ html[data-holo-fx="off"] .tier-foil-glint {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 0.22rem;
-  flex-wrap: nowrap;
+  gap: 0.16rem;
+  flex-wrap: wrap;
   max-inline-size: 100%;
-  overflow: hidden;
+  overflow: visible;
 }
 .hcard-footer .uni-badge,
 .rank-slot-sub .uni-badge {
   position: static;
   inset: auto;
   transform: none;
-  font-size: 0.62rem;
-  padding: 0.04rem 0.32rem;
+  font-size: 0.56rem;
+  padding: 0.03rem 0.24rem;
   border-width: 1.5px;
   box-shadow: 1.5px 1.5px 0 var(--ink);
   line-height: 1.1;
@@ -3404,8 +3404,8 @@ html[data-holo-fx="off"] .tier-foil-glint {
 .hcard-footer .inline-tier-tag {
   position: static;
   inset: auto;
-  font-size: 0.58rem;
-  padding: 0.04rem 0.28rem;
+  font-size: 0.54rem;
+  padding: 0.03rem 0.22rem;
   border-width: 1.5px;
   box-shadow: 1.5px 1.5px 0 var(--ink);
   flex: none;
@@ -3415,16 +3415,16 @@ html[data-holo-fx="off"] .tier-foil-glint {
   color: var(--yellow);
   border: 1.5px solid var(--ink);
   border-radius: 4px;
-  padding: 0.03rem 0.28rem;
+  padding: 0.02rem 0.24rem;
   font-family: var(--font-comic);
-  font-size: 0.66rem;
-  letter-spacing: 0.04em;
+  font-size: 0.58rem;
+  letter-spacing: 0.03em;
   line-height: 1.1;
   flex: none;
 }
 .card-info-chip {
-  inline-size: 16px;
-  block-size: 16px;
+  inline-size: 15px;
+  block-size: 15px;
   border-radius: 999px;
   background: #0f172a;
   color: var(--yellow);
@@ -3432,7 +3432,7 @@ html[data-holo-fx="off"] .tier-foil-glint {
   display: grid;
   place-items: center;
   font-family: var(--font-mono);
-  font-size: 0.62rem;
+  font-size: 0.58rem;
   font-weight: 900;
   line-height: 1;
   flex: none;
@@ -3577,15 +3577,62 @@ html[data-holo-fx="off"] .tier-foil-glint {
     grid-template-columns: auto minmax(0, 1fr);
     align-items: start;
     gap: 0.4rem;
+    inline-size: 100%;
   }
   .boss-compact .hcard-md { inline-size: clamp(114px, 32cqi, 138px); }
+  .stat-center-dock {
+    inline-size: 100%;
+    min-inline-size: 0;
+  }
   .draw-dock-row {
     display: flex;
     flex-direction: column;
-    align-items: center;
-    gap: 0.3rem;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: 0.28rem;
+    inline-size: 100%;
+    min-inline-size: 0;
   }
-  .draw-dock-row .hcard-lg { inline-size: clamp(114px, 32cqi, 138px); }
+  .draw-dock-row .hcard-lg {
+    inline-size: clamp(114px, 32cqi, 138px);
+    align-self: center;
+  }
+  .draw-dock-controls {
+    flex: none;
+    inline-size: 100%;
+    min-inline-size: 0;
+    gap: 0.24rem;
+  }
+  .diff-mini-bar {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.2rem;
+    inline-size: 100%;
+  }
+  .diff-mini-btn {
+    min-inline-size: 0;
+    padding: 0.16rem 0.15rem;
+    font-size: 0.66rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dock-btn-pair {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.24rem;
+    inline-size: 100%;
+  }
+  .dock-btn-pair .comic-btn-sm {
+    min-inline-size: 0;
+    inline-size: 100%;
+    min-block-size: 32px;
+    font-size: 0.74rem;
+    padding: 0.14rem 0.2rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .kp-game {
     grid-template-columns: minmax(98px, 118px) minmax(0, 1fr);
     align-items: stretch;

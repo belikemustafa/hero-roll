@@ -346,13 +346,13 @@ export function initCardInspector(lookupById: (id: string) => Character | undefi
   if (inspectorBound) return;
   inspectorBound = true;
 
-  document.addEventListener("click", (e) => {
-    const target = e.target as HTMLElement | null;
-    if (!target) return;
-
-    // 1) Explicit info chip button inside clickable cards (stops selection click!)
-    const btnEl = target.closest<HTMLElement>("[data-inspect-btn]");
-    if (btnEl) {
+  // Capture phase for explicit info chips inside clickable buttons ($15 Dream Team, Spot the Fraud, K/P Roulette)
+  document.addEventListener(
+    "click",
+    (e) => {
+      const target = e.target as HTMLElement | null;
+      const btnEl = target?.closest<HTMLElement>("[data-inspect-btn]");
+      if (!btnEl) return;
       e.preventDefault();
       e.stopPropagation();
       const id = btnEl.dataset.inspectBtn;
@@ -362,14 +362,19 @@ export function initCardInspector(lookupById: (id: string) => Character | undefi
         onOpenSound?.();
         openCardInspector(char, btnEl.dataset.inspectBlind === "1");
       }
-      return;
-    }
+    },
+    true
+  );
 
-    // 2) Direct card tap on display cards / locked cards
+  // Bubble phase for direct card taps on display cards & locked slots
+  document.addEventListener("click", (e) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    if (target.closest("[data-inspect-btn]")) return;
+
     const cardEl = target.closest<HTMLElement>("[data-inspect-card]");
     if (cardEl) {
       if (cardEl.classList.contains("spinning")) return;
-      // Ignore if clicking an interactive child control (like a button inside)
       if (target.closest("button") && target.closest("button") !== cardEl) return;
       const id = cardEl.dataset.inspectCard;
       if (!id) return;

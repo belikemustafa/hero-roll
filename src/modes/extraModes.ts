@@ -15,7 +15,7 @@ import {
   type PokemonType,
   type StatKey,
 } from "../types";
-import { applyDataBarWidths, escapeHTML, heroCardHTML, portraitImgHTML } from "../ui";
+import { escapeHTML, heroCardHTML, portraitImgHTML } from "../ui";
 
 function parseBoundedIndex(raw: string | undefined, maxExclusive: number): number | null {
   if (raw === undefined || !/^\d+$/.test(raw)) return null;
@@ -105,6 +105,8 @@ interface BudgetState {
   phase: "p1_draft" | "handoff" | "p2_draft" | "clashing" | "done";
   clashRows: BudgetClashRow[];
   holoIds: Set<string>;
+  boardEntering: boolean;
+  justPickedKey: string;
 }
 
 // =========================================================================
@@ -139,6 +141,8 @@ interface CrewState {
   complete: boolean;
   justSlammed: number;
   holoIds: Set<string>;
+  boardEntering: boolean;
+  cardSnap: boolean;
 }
 
 // =========================================================================
@@ -158,6 +162,7 @@ interface FraudState {
   timedOut: boolean;
   gameOver: boolean;
   holoIds: Set<string>;
+  questionEntering: boolean;
 }
 
 export class ExtraModesController {
@@ -268,6 +273,8 @@ export class ExtraModesController {
       phase: "p1_draft",
       clashRows: [],
       holoIds,
+      boardEntering: true,
+      justPickedKey: "",
     };
     this.renderBudget();
   }
@@ -310,6 +317,8 @@ export class ExtraModesController {
       document.getElementById("budgetStartP2Btn")?.addEventListener("click", () => {
         st.phase = "p2_draft";
         st.picks = Array(5).fill(null);
+        st.boardEntering = true;
+        st.justPickedKey = "";
         this.host.sound.click();
         this.renderBudget();
       });
@@ -420,6 +429,10 @@ export class ExtraModesController {
     const filledCount = st.picks.filter((x) => x !== null).length;
     const canFight = filledCount === 5;
     const isP2Turn = st.is2P && st.phase === "p2_draft";
+    const enteringCls = st.boardEntering ? "is-entering" : "";
+    st.boardEntering = false;
+    const justPickedKey = st.justPickedKey;
+    st.justPickedKey = "";
     const fightBtnLabel = st.is2P
       ? isP2Turn
         ? `⚔️ FIGHT 5v5 ${canFight ? "!" : `(${filledCount}/5)`}`
@@ -427,7 +440,7 @@ export class ExtraModesController {
       : `⚔️ FIGHT 5v5 ${canFight ? "!" : `(${filledCount}/5)`}`;
 
     this.host.stageMount.innerHTML = `
-      <section class="extra-stage budget-role-stage" aria-label="$15 Dream Team 5-Role Draft">
+      <section class="extra-stage budget-role-stage ${enteringCls}" aria-label="$15 Dream Team 5-Role Draft">
         <div class="budget-hud">
           <div class="budget-wallet">
             <span class="wallet-label">${st.is2P ? (isP2Turn ? "🔴 P2" : "🔵 P1") : "BUDGET"}</span>
@@ -465,6 +478,7 @@ export class ExtraModesController {
                   ${st.rows[rIdx]
                     .map((opt, colIdx) => {
                       const picked = chosenCol === colIdx;
+                      const justPicked = picked && justPickedKey === `${rIdx}-${colIdx}`;
                       const allowed = picked || this.canPickBudgetCell(st, rIdx, colIdx);
                       const statLine = st.pokeMode && opt.char.pokemonStats
                         ? `${role.pokeShort} ${opt.char.pokemonStats[role.pokeStat]} · BST ${opt.char.pokemonStats.bst}`
@@ -475,7 +489,7 @@ export class ExtraModesController {
                       return `
                         <button
                           type="button"
-                          class="budget-opt-btn tier-${opt.price} ${picked ? "picked" : ""} ${!allowed ? "dimmed" : ""}"
+                          class="budget-opt-btn tier-${opt.price} ${picked ? "picked" : ""} ${justPicked ? "just-picked" : ""} ${!allowed ? "dimmed" : ""}"
                           data-brow="${rIdx}"
                           data-bcol="${colIdx}"
                           aria-pressed="${picked}"
@@ -508,10 +522,12 @@ export class ExtraModesController {
         if (rIdx === null || colIdx === null || !st.rows[rIdx]?.[colIdx]) return;
         if (st.picks[rIdx] === colIdx) {
           st.picks[rIdx] = null;
+          st.justPickedKey = "";
           this.host.sound.click();
         } else {
           if (!this.canPickBudgetCell(st, rIdx, colIdx)) return;
           st.picks[rIdx] = colIdx;
+          st.justPickedKey = `${rIdx}-${colIdx}`;
           this.host.sound.lock(st.rows[rIdx][colIdx].price === 5);
         }
         this.renderBudget();
@@ -523,6 +539,7 @@ export class ExtraModesController {
       st.phase = "p1_draft";
       st.picks = Array(5).fill(null);
       st.p1LockedPicks = null;
+      st.justPickedKey = "";
       this.host.sound.click();
       this.host.showToast(st.is2P ? "👥 2P Pass & Play ON — Player 1 drafts first!" : "🤖 Switched to VS CPU");
       this.renderBudget();
@@ -530,6 +547,7 @@ export class ExtraModesController {
 
     document.getElementById("budgetClearBtn")?.addEventListener("click", () => {
       st.picks = Array(5).fill(null);
+      st.justPickedKey = "";
       this.host.sound.click();
       this.renderBudget();
     });
@@ -656,6 +674,8 @@ export class ExtraModesController {
       complete: false,
       justSlammed: -1,
       holoIds,
+      boardEntering: true,
+      cardSnap: false,
     };
     this.renderCrew();
   }
@@ -671,6 +691,7 @@ export class ExtraModesController {
 
     if (st.slots.every(Boolean)) {
       st.complete = true;
+      st.cardSnap = false;
       const { survived } = this.scoreCrew(st);
       if (survived) {
         this.host.sound.victory();
@@ -683,6 +704,7 @@ export class ExtraModesController {
       }
     } else {
       st.current = st.deck.pop()!;
+      st.cardSnap = true;
       if (this.host.rollHolo(st.current)) st.holoIds.add(st.current.id);
       if (role.side === "threat" && st.slots[idx]!.overall >= 92) {
         this.host.showToast(`UH OH! ${st.slots[idx]!.name} is your ${role.label}!`);
@@ -744,9 +766,15 @@ export class ExtraModesController {
     if (!st) return;
 
     const verdict = st.complete ? this.scoreCrew(st) : null;
+    const enteringCls = st.boardEntering ? "is-entering" : "";
+    st.boardEntering = false;
+    const cardSnapCls = st.cardSnap ? "snap-in" : "";
+    st.cardSnap = false;
+    const justSlammed = st.justSlammed;
+    st.justSlammed = -1;
 
     this.host.stageMount.innerHTML = `
-      <section class="extra-stage crew-stage" aria-label="Survival Crew">
+      <section class="extra-stage crew-stage ${enteringCls}" aria-label="Survival Crew">
         <div class="crew-top-dock">
           ${
             st.complete && verdict
@@ -763,6 +791,7 @@ export class ExtraModesController {
                     size: "md",
                     isHolo: st.holoIds.has(st.current.id),
                     neutral: this.host.getSettings().hideRarityInBlind,
+                    extraClass: cardSnapCls,
                   })}
                   <div class="crew-draw-meta">
                     <div class="action-ribbon">LOCK ${escapeHTML(st.current.name)} INTO A SURVIVAL ROLE!</div>
@@ -777,7 +806,7 @@ export class ExtraModesController {
         <div class="crew-grid">
           ${CREW_ROLES.map((role, idx) => {
             const c = st.slots[idx];
-            const slam = st.justSlammed === idx ? "slam" : "";
+            const slam = justSlammed === idx ? "slam" : "";
             const statLine = c
               ? st.pokeMode && c.pokemonStats
                 ? `${role.pokeShort} ${c.pokemonStats[role.pokeStat]} · BST ${c.pokemonStats.bst}`
@@ -821,6 +850,7 @@ export class ExtraModesController {
       if (st.skipsLeft <= 0 || st.complete) return;
       st.skipsLeft--;
       st.current = st.deck.pop()!;
+      st.cardSnap = true;
       if (this.host.rollHolo(st.current)) st.holoIds.add(st.current.id);
       this.host.sound.reroll();
       this.renderCrew();
@@ -865,6 +895,7 @@ export class ExtraModesController {
       timedOut: false,
       gameOver: false,
       holoIds: new Set<string>(),
+      questionEntering: true,
     };
     this.nextFraudQuestion();
   }
@@ -1036,6 +1067,7 @@ export class ExtraModesController {
     st.timeLeftMs = 5000;
     st.answeredIdx = null;
     st.timedOut = false;
+    st.questionEntering = true;
 
     this.renderFraud();
     this.startFraudClock();
@@ -1051,10 +1083,13 @@ export class ExtraModesController {
         return;
       }
       st.timeLeftMs = Math.max(0, st.timeLeftMs - 100);
+      const ratio = Math.max(0, Math.min(1, st.timeLeftMs / 5000));
       const bar = document.getElementById("fraudFuseFill");
       const txt = document.getElementById("fraudFuseText");
-      if (bar) bar.style.inlineSize = `${(st.timeLeftMs / 5000) * 100}%`;
+      const wrap = document.getElementById("fraudFuseWrap");
+      if (bar) bar.style.transform = `scaleX(${ratio})`;
       if (txt) txt.textContent = `${(st.timeLeftMs / 1000).toFixed(1)}s`;
+      if (wrap) wrap.classList.toggle("is-urgent", st.timeLeftMs <= 1800 && st.timeLeftMs > 0);
       if (st.timeLeftMs <= 0) {
         this.stopTimers();
         st.timedOut = true;
@@ -1105,9 +1140,13 @@ export class ExtraModesController {
     const best = this.host.getFraudBest();
     const revealed = st.answeredIdx !== null || st.timedOut;
     const hearts = "❤️".repeat(Math.max(0, st.lives)) + "🖤".repeat(Math.max(0, 3 - st.lives));
+    const enteringCls = st.questionEntering ? "is-entering" : "";
+    st.questionEntering = false;
+    const ratio = Math.max(0, Math.min(1, st.timeLeftMs / 5000));
+    const urgentCls = !revealed && st.timeLeftMs <= 1800 && st.timeLeftMs > 0 ? "is-urgent" : "";
 
     this.host.stageMount.innerHTML = `
-      <section class="extra-stage fraud-stage" aria-label="Spot the Fraud">
+      <section class="extra-stage fraud-stage ${enteringCls}" aria-label="Spot the Fraud">
         <div class="gauntlet-top">
           <span class="streak-badge">🔥 STREAK: ${st.streak}</span>
           <span class="streak-badge best">${hearts}</span>
@@ -1116,9 +1155,9 @@ export class ExtraModesController {
 
         <div class="arena-stat-banner fraud-prompt">${st.prompt}</div>
 
-        <div class="fraud-fuse-wrap">
+        <div id="fraudFuseWrap" class="fraud-fuse-wrap ${urgentCls}">
           <div class="fraud-fuse-track">
-            <div id="fraudFuseFill" class="fraud-fuse-fill" data-bar-pct="${Math.max(0, Math.min(100, (st.timeLeftMs / 5000) * 100))}"></div>
+            <div id="fraudFuseFill" class="fraud-fuse-fill"></div>
           </div>
           <span id="fraudFuseText" class="fraud-fuse-num">${(st.timeLeftMs / 1000).toFixed(1)}s</span>
         </div>
@@ -1158,7 +1197,8 @@ export class ExtraModesController {
       </section>
     `;
 
-    applyDataBarWidths(this.host.stageMount);
+    const fuseFill = document.getElementById("fraudFuseFill");
+    if (fuseFill) fuseFill.style.transform = `scaleX(${ratio})`;
 
     this.host.stageMount.querySelectorAll<HTMLButtonElement>("[data-fraud-idx]").forEach((btn) => {
       btn.addEventListener("click", () => {

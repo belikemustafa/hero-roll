@@ -60,6 +60,13 @@ export class ComicFXEngine {
   private height = window.innerHeight;
   private dpr = Math.min(window.devicePixelRatio || 1, 2);
   private readonly onResize = () => this.resize();
+  private readonly onVisibilityChange = () => {
+    if (document.hidden) {
+      this.stopLoop();
+    } else if (!this.reducedMotion) {
+      this.start();
+    }
+  };
   private readonly onMotionPreferenceChange = (event: MediaQueryListEvent) => {
     this.reducedMotion = event.matches;
     if (this.reducedMotion) {
@@ -67,7 +74,7 @@ export class ComicFXEngine {
       this.particles = [];
       this.fxCtx?.clearRect(0, 0, this.width, this.height);
       this.drawBackground(0, performance.now());
-    } else {
+    } else if (!document.hidden) {
       this.start();
     }
   };
@@ -80,10 +87,11 @@ export class ComicFXEngine {
     this.resize();
     this.seedAmbient();
     window.addEventListener("resize", this.onResize, { passive: true });
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
     this.reducedMotionQuery.addEventListener("change", this.onMotionPreferenceChange);
     if (this.reducedMotion) {
       this.drawBackground(0, performance.now());
-    } else {
+    } else if (!document.hidden) {
       this.start();
     }
   }
@@ -163,6 +171,7 @@ export class ComicFXEngine {
   destroy(): void {
     this.stopLoop();
     window.removeEventListener("resize", this.onResize);
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.reducedMotionQuery.removeEventListener("change", this.onMotionPreferenceChange);
   }
 

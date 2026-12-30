@@ -212,11 +212,13 @@ export function initHoloTiltDelegation(): void {
     const target = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-holo-tilt="1"]') ?? null;
     if (activeCard && activeCard !== target) {
       activeCard.style.transform = "";
+      activeCard.style.willChange = "";
       activeCard = null;
     }
     if (!target || target.classList.contains("spinning")) return;
 
     activeCard = target;
+    target.style.willChange = "transform";
     const r = target.getBoundingClientRect();
     const px = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
     const py = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
@@ -235,6 +237,7 @@ export function initHoloTiltDelegation(): void {
     const rel = e.relatedTarget as HTMLElement | null;
     if (!rel || !activeCard.contains(rel)) {
       activeCard.style.transform = "";
+      activeCard.style.willChange = "";
       const glint = activeCard.querySelector<HTMLElement>(".tier-foil-glint");
       if (glint) glint.style.opacity = "0";
       activeCard = null;
@@ -295,7 +298,7 @@ function ensureInspectorDialog(): HTMLDialogElement {
   if (inspectorDialog) return inspectorDialog;
   const dlg = document.createElement("dialog");
   dlg.id = "cardInspectDialog";
-  dlg.className = "comic-modal card-inspect-modal";
+  dlg.className = "comic-dialog comic-modal card-inspect-modal";
   dlg.setAttribute("closedby", "any");
   dlg.setAttribute("aria-label", "Expanded Card Details");
   document.body.appendChild(dlg);
@@ -400,7 +403,8 @@ export function openCardInspector(c: Character, blind = false): void {
   `;
 
   applyDataBarWidths(dlg);
-  dlg.querySelector("#closeInspectBtn")?.addEventListener("click", () => dlg.close());
+  dlg.querySelector("#closeInspectBtn")?.addEventListener("click", () => void closeDialogAnimated(dlg));
+  dlg.removeAttribute("data-closing");
   if (!dlg.open) dlg.showModal();
 }
 
@@ -426,10 +430,63 @@ export function initCardInspector(lookupById: (id: string) => Character | undefi
   });
 }
 
+let supportsDisplayTransition: boolean | undefined;
+function canTransitionDisplay(): boolean {
+  if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
+  if (!window.CSS?.supports?.("transition-behavior", "allow-discrete") || !document.body) {
+    return false;
+  }
+  const probe = document.createElement("div");
+  probe.style.transitionProperty = "display";
+  probe.style.transitionDuration = "1s";
+  probe.style.transitionBehavior = "allow-discrete";
+  probe.style.display = "block";
+  document.body.appendChild(probe);
+  void getComputedStyle(probe).display;
+  probe.style.display = "none";
+  supportsDisplayTransition = getComputedStyle(probe).display === "block";
+  probe.remove();
+  return supportsDisplayTransition;
+}
+
+function supportsTopLayerExit(): boolean {
+  return Boolean(window.CSS?.supports?.("overlay", "auto")) && canTransitionDisplay();
+}
+
 /**
- * Light-dismiss fallback for browsers without native <dialog closedby="any"> support (e.g. Safari).
+ * Animates top-layer <dialog> exit natively where `overlay` + discrete `display`
+ * transitions are supported, or via `data-closing` + `getAnimations()` fallback.
+ */
+export async function closeDialogAnimated(dialog: HTMLDialogElement): Promise<void> {
+  if (!dialog.open) return;
+  if (!supportsTopLayerExit()) {
+    if (dialog.hasAttribute("data-closing")) return;
+    dialog.setAttribute("data-closing", "");
+    const animations = dialog.getAnimations({ subtree: true });
+    if (animations.length > 0) {
+      await Promise.race([
+        Promise.allSettled(animations.map((a) => a.finished)),
+        new Promise((r) => window.setTimeout(r, 320)),
+      ]);
+    }
+    if (!dialog.hasAttribute("data-closing")) return;
+    dialog.removeAttribute("data-closing");
+  }
+  if (dialog.open) dialog.close();
+}
+
+/**
+ * Light-dismiss fallback for browsers without native <dialog closedby="any"> support (e.g. Safari),
+ * plus cancel-event interception for smooth top-layer exit animations.
  */
 export function attachDialogLightDismiss(dialog: HTMLDialogElement): void {
+  dialog.addEventListener("cancel", (event) => {
+    if (!supportsTopLayerExit()) {
+      event.preventDefault();
+      void closeDialogAnimated(dialog);
+    }
+  });
+
   if (!("closedBy" in HTMLDialogElement.prototype)) {
     dialog.addEventListener("click", (event) => {
       if (event.target !== dialog) return;
@@ -439,7 +496,7 @@ export function attachDialogLightDismiss(dialog: HTMLDialogElement): void {
         event.clientY <= rect.top + rect.height &&
         rect.left <= event.clientX &&
         event.clientX <= rect.left + rect.width;
-      if (!inside) dialog.close();
+      if (!inside) void closeDialogAnimated(dialog);
     });
   }
 }

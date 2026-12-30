@@ -16,7 +16,7 @@ import {
   type StatKey,
   type Universe,
 } from "./types";
-import { applyDataBarWidths, attachDialogLightDismiss, escapeHTML, getCardTier, portraitImgHTML } from "./ui";
+import { applyDataBarWidths, attachDialogLightDismiss, closeDialogAnimated, escapeHTML, getCardTier, portraitImgHTML } from "./ui";
 
 type BooleanSettingKey =
   | "dailyMode"
@@ -107,6 +107,7 @@ export class ModalManager {
 
   openSettings(): void {
     this.renderSettings();
+    this.settingsDialog.removeAttribute("data-closing");
     if (!this.settingsDialog.open) this.settingsDialog.showModal();
   }
 
@@ -114,16 +115,19 @@ export class ModalManager {
     if (this.settingsDialog.open) this.settingsDialog.close();
     this.renderDexShell();
     this.applyDexFilter();
+    this.dexDialog.removeAttribute("data-closing");
     if (!this.dexDialog.open) this.dexDialog.showModal();
   }
 
   openCategories(): void {
     this.renderCategories();
+    this.catDialog.removeAttribute("data-closing");
     if (!this.catDialog.open) this.catDialog.showModal();
   }
 
   openModes(): void {
     this.renderModes();
+    this.modesDialog.removeAttribute("data-closing");
     if (!this.modesDialog.open) this.modesDialog.showModal();
   }
 
@@ -216,7 +220,7 @@ export class ModalManager {
       </div>
     `;
 
-    this.settingsDialog.querySelector("#closeSettingsBtn")?.addEventListener("click", () => this.settingsDialog.close());
+    this.settingsDialog.querySelector("#closeSettingsBtn")?.addEventListener("click", () => void closeDialogAnimated(this.settingsDialog));
     this.settingsDialog.querySelector("#openDexFromSettings")?.addEventListener("click", () => this.openDex());
     this.settingsDialog.querySelector("#openCatFromSettings")?.addEventListener("click", () => {
       this.settingsDialog.close();
@@ -293,8 +297,8 @@ export class ModalManager {
       </div>
     `;
 
-    this.catDialog.querySelector("#closeCatBtn")?.addEventListener("click", () => this.catDialog.close());
-    this.catDialog.querySelector("#catDoneBtn")?.addEventListener("click", () => this.catDialog.close());
+    this.catDialog.querySelector("#closeCatBtn")?.addEventListener("click", () => void closeDialogAnimated(this.catDialog));
+    this.catDialog.querySelector("#catDoneBtn")?.addEventListener("click", () => void closeDialogAnimated(this.catDialog));
     this.catDialog.querySelector("#catSelectAllBtn")?.addEventListener("click", () => {
       const next: Universe[] = allOn ? ["MARVEL", "DC", "ANIME"] : [...ALL_UNIVERSES];
       this.cb.updateSettings({ selectedUniverses: next }, true);
@@ -340,12 +344,12 @@ export class ModalManager {
         </div>
       </div>
     `;
-    this.modesDialog.querySelector("#closeModesBtn")?.addEventListener("click", () => this.modesDialog.close());
+    this.modesDialog.querySelector("#closeModesBtn")?.addEventListener("click", () => void closeDialogAnimated(this.modesDialog));
     this.modesDialog.querySelectorAll<HTMLButtonElement>("[data-pick-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const mode = btn.dataset.pickMode;
         if (!isGameMode(mode)) return;
-        this.modesDialog.close();
+        void closeDialogAnimated(this.modesDialog);
         this.cb.selectMode(mode);
       });
     });
@@ -388,7 +392,7 @@ export class ModalManager {
       </div>
     `;
 
-    this.dexDialog.querySelector("#closeDexBtn")?.addEventListener("click", () => this.dexDialog.close());
+    this.dexDialog.querySelector("#closeDexBtn")?.addEventListener("click", () => void closeDialogAnimated(this.dexDialog));
 
     const searchEl = this.dexDialog.querySelector<HTMLInputElement>("#dexSearchInput");
     searchEl?.addEventListener("input", () => {

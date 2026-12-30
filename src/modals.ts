@@ -1,8 +1,10 @@
+import { typeBadgesHTML } from "./pokemonTypes";
 import { ROSTER, UNIVERSE_COUNTS } from "./roster";
 import { getDailyIssueNumber, type PlayerRecords } from "./storage";
 import {
   ALL_UNIVERSES,
   GAME_MODES,
+  POKE_STATS,
   STATS,
   UNIVERSE_META,
   type AppSettings,
@@ -10,6 +12,7 @@ import {
   type Difficulty,
   type GameMode,
   type KPVerdictMode,
+  type PokeStatKey,
   type StatKey,
   type Universe,
 } from "./types";
@@ -33,7 +36,7 @@ export class ModalManager {
 
   private dexSearch = "";
   private dexUnis = new Set<Universe>(ALL_UNIVERSES);
-  private dexSort: "OVERALL" | StatKey | "NAME" = "OVERALL";
+  private dexSort: "OVERALL" | "BST" | StatKey | `poke:${PokeStatKey}` | "NAME" = "OVERALL";
   private dexFiltered: Character[] = [];
   private dexShown = 0;
   private readonly DEX_PAGE = 48;
@@ -298,9 +301,11 @@ export class ModalManager {
       </div>
       <div class="dex-controls">
         <div class="dex-search-row">
-          <input type="search" id="dexSearchInput" class="dex-search" placeholder="Search any card (e.g. Goku, Pikachu, John Cena, Vader)..." value="${escapeHTML(this.dexSearch)}" autocomplete="off" />
+          <input type="search" id="dexSearchInput" class="dex-search" placeholder="Search card or Pokémon type (e.g. Goku, Pikachu, Dragon, Fire)..." value="${escapeHTML(this.dexSearch)}" autocomplete="off" />
           <select id="dexSortSelect" class="dex-select" aria-label="Sort cards">
             <option value="OVERALL" ${this.dexSort === "OVERALL" ? "selected" : ""}>SORT: OVERALL ↓</option>
+            <option value="BST" ${this.dexSort === "BST" ? "selected" : ""}>SORT: POKÉMON BST ↓</option>
+            ${POKE_STATS.map((st) => `<option value="poke:${st.key}" ${this.dexSort === `poke:${st.key}` ? "selected" : ""}>SORT: PKM ${st.label} ↓</option>`).join("")}
             ${STATS.map((st) => `<option value="${st.key}" ${this.dexSort === st.key ? "selected" : ""}>SORT: ${st.label} ↓</option>`).join("")}
             <option value="NAME" ${this.dexSort === "NAME" ? "selected" : ""}>SORT: NAME A–Z</option>
           </select>
@@ -332,7 +337,7 @@ export class ModalManager {
 
     const sortEl = this.dexDialog.querySelector<HTMLSelectElement>("#dexSortSelect");
     sortEl?.addEventListener("change", () => {
-      this.dexSort = sortEl.value as "OVERALL" | StatKey | "NAME";
+      this.dexSort = sortEl.value as "OVERALL" | "BST" | StatKey | `poke:${PokeStatKey}` | "NAME";
       this.applyDexFilter();
     });
 
@@ -382,8 +387,11 @@ export class ModalManager {
     const q = this.dexSearch.toLowerCase();
     const list = ROSTER.filter((c) => {
       if (!this.dexUnis.has(c.universe)) return false;
-      if (q && !c.name.toLowerCase().includes(q) && !c.universe.toLowerCase().includes(q) && !c.alignment.toLowerCase().includes(q)) {
-        return false;
+      if (q) {
+        const matchType = c.pokemonTypes?.some((t) => t.includes(q)) ?? false;
+        if (!c.name.toLowerCase().includes(q) && !c.universe.toLowerCase().includes(q) && !c.alignment.toLowerCase().includes(q) && !matchType) {
+          return false;
+        }
       }
       return true;
     });
@@ -392,7 +400,12 @@ export class ModalManager {
     list.sort((a, b) => {
       if (sort === "NAME") return a.name.localeCompare(b.name);
       if (sort === "OVERALL") return b.overall - a.overall || a.name.localeCompare(b.name);
-      return b.stats[sort] - a.stats[sort] || b.overall - a.overall;
+      if (sort === "BST") return (b.pokemonStats?.bst ?? b.overall * 5) - (a.pokemonStats?.bst ?? a.overall * 5) || a.name.localeCompare(b.name);
+      if (sort.startsWith("poke:")) {
+        const pk = sort.slice(5) as PokeStatKey;
+        return (b.pokemonStats?.[pk] ?? 0) - (a.pokemonStats?.[pk] ?? 0) || (b.pokemonStats?.bst ?? 0) - (a.pokemonStats?.bst ?? 0);
+      }
+      return b.stats[sort as StatKey] - a.stats[sort as StatKey] || b.overall - a.overall;
     });
 
     this.dexFiltered = list;
@@ -430,33 +443,42 @@ export class ModalManager {
         const meta = UNIVERSE_META[c.universe];
         const tier = getCardTier(c.overall);
         const deferCls = this.dexShown + idx >= 12 ? " dex-deferred" : "";
+        const isPoke = c.universe === "POKEMON" && Boolean(c.pokemonStats && c.pokemonTypes?.length);
+        const statsMarkup = isPoke && c.pokemonStats
+          ? POKE_STATS.map(
+              (st) => `
+              <div class="dex-stat-cell">
+                <span class="dex-st-lbl">${st.short}</span>
+                <div class="dex-st-bar"><span style="inline-size:${Math.min(100, Math.round((c.pokemonStats![st.key] / 180) * 100))}%;background:${st.color}"></span></div>
+                <strong class="dex-st-val">${c.pokemonStats![st.key]}</strong>
+              </div>`
+            ).join("")
+          : STATS.map(
+              (st) => `
+              <div class="dex-stat-cell">
+                <span class="dex-st-lbl">${st.short}</span>
+                <div class="dex-st-bar"><span style="inline-size:${c.stats[st.key] * 5}%;background:${st.color}"></span></div>
+                <strong class="dex-st-val">${c.stats[st.key]}</strong>
+              </div>`
+            ).join("");
         return `
-          <article class="dex-card dex-tier-${tier.id}${deferCls}">
+          <article class="dex-card dex-tier-${tier.id}${deferCls}" data-inspect-card="${c.id}">
             <div class="dex-card-top">
               <div class="dex-art${c.universe === "POKEMON" ? " poke-bg" : ""}">
                 ${portraitImgHTML(c)}
-                <span class="dex-ovr">${c.overall}</span>
+                <span class="dex-ovr">${isPoke && c.pokemonStats ? c.pokemonStats.bst : c.overall}</span>
               </div>
               <div class="dex-meta">
                 <div class="dex-name" title="${escapeHTML(c.name)}">${escapeHTML(c.name)}</div>
                 <div class="dex-tags">
                   <span class="dex-uni" style="background:${meta.bg};color:${meta.color}">${meta.label}</span>
-                  <span class="dex-tier-pill tier-pill-${tier.id}">${tier.shortTag || tier.label}</span>
-                  <span class="dex-align">${c.alignment}</span>
+                  ${isPoke && c.pokemonTypes ? typeBadgesHTML(c.pokemonTypes, true) : `<span class="dex-tier-pill tier-pill-${tier.id}">${tier.shortTag || tier.label}</span>`}
+                  ${!isPoke ? `<span class="dex-align">${c.alignment}</span>` : ""}
                 </div>
-                <div class="dex-threat">THREAT ${c.threatLevel}</div>
+                <div class="dex-threat">${isPoke && c.pokemonStats ? `BST ${c.pokemonStats.bst} · ${tier.label}` : `THREAT ${c.threatLevel}`}</div>
               </div>
             </div>
-            <div class="dex-stats">
-              ${STATS.map(
-                (st) => `
-                <div class="dex-stat-cell">
-                  <span class="dex-st-lbl">${st.short}</span>
-                  <div class="dex-st-bar"><span style="inline-size:${c.stats[st.key] * 5}%;background:${st.color}"></span></div>
-                  <strong class="dex-st-val">${c.stats[st.key]}</strong>
-                </div>`
-              ).join("")}
-            </div>
+            <div class="dex-stats">${statsMarkup}</div>
           </article>`;
       })
       .join("");

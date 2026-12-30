@@ -1,5 +1,20 @@
+import {
+  ALL_POKE_TYPES,
+  getPokemonMatchup,
+  getTypeMultiplier,
+  POKE_TYPE_META,
+  typeBadgesHTML,
+} from "../pokemonTypes";
 import { drawDeck, type RngFn } from "../roster";
-import type { AppSettings, Character, StatKey } from "../types";
+import {
+  isPokemonOnly,
+  POKE_STATS,
+  type AppSettings,
+  type Character,
+  type PokeStatKey,
+  type PokemonType,
+  type StatKey,
+} from "../types";
 import { escapeHTML, heroCardHTML, portraitImgHTML } from "../ui";
 
 export interface ModeHost {
@@ -42,14 +57,18 @@ interface BudgetRoleDef {
   icon: string;
   label: string;
   stat: StatKey;
+  pokeLabel: string;
+  pokeIcon: string;
+  pokeStat: PokeStatKey;
+  pokeShort: string;
 }
 
 const BUDGET_ROLES: BudgetRoleDef[] = [
-  { key: "leader", icon: "🧠", label: "LEADER", stat: "INTELLIGENCE" },
-  { key: "muscle", icon: "💪", label: "MUSCLE", stat: "STRENGTH" },
-  { key: "speed", icon: "⚡", label: "SPEED", stat: "SPEED" },
-  { key: "mystic", icon: "✨", label: "MYSTIC", stat: "MAGIC" },
-  { key: "finisher", icon: "🔥", label: "FINISHER", stat: "POWER" },
+  { key: "leader", icon: "🧠", label: "LEADER", stat: "INTELLIGENCE", pokeIcon: "❤️", pokeLabel: "TANK", pokeStat: "hp", pokeShort: "HP" },
+  { key: "muscle", icon: "💪", label: "MUSCLE", stat: "STRENGTH", pokeIcon: "⚔️", pokeLabel: "SWEEPER", pokeStat: "atk", pokeShort: "ATK" },
+  { key: "speed", icon: "⚡", label: "SPEED", stat: "SPEED", pokeIcon: "🛡️", pokeLabel: "WALL", pokeStat: "def", pokeShort: "DEF" },
+  { key: "mystic", icon: "✨", label: "MYSTIC", stat: "MAGIC", pokeIcon: "✨", pokeLabel: "SP. ATK", pokeStat: "spa", pokeShort: "SP.A" },
+  { key: "finisher", icon: "🔥", label: "FINISHER", stat: "POWER", pokeIcon: "⚡", pokeLabel: "SPEEDSTER", pokeStat: "spe", pokeShort: "SPD" },
 ];
 
 interface BudgetOption {
@@ -63,10 +82,15 @@ interface BudgetClashRow {
   p2: BudgetOption;
   p1Score: number;
   p2Score: number;
+  p1Eff: string;
+  p1Tone: string;
+  p2Eff: string;
+  p2Tone: string;
   winner: "p1" | "p2" | "tie";
 }
 
 interface BudgetState {
+  pokeMode: boolean;
   rows: BudgetOption[][]; // 5 roles x 3 price tiers ($5, $3, $1)
   picks: (number | null)[]; // active drafter's picks
   p1LockedPicks: (number | null)[] | null; // saved privately for 2P
@@ -86,19 +110,22 @@ interface CrewRoleDef {
   icon: string;
   side: "ally" | "threat";
   stat: StatKey;
+  pokeStat: PokeStatKey;
+  pokeShort: string;
   hint: string;
 }
 
 const CREW_ROLES: CrewRoleDef[] = [
-  { key: "bodyguard", label: "BODYGUARD", icon: "🛡️", side: "ally", stat: "COMBAT", hint: "Fights off threats" },
-  { key: "driver", label: "GETAWAY DRIVER", icon: "🏎️", side: "ally", stat: "SPEED", hint: "Escapes the ambush" },
-  { key: "strategist", label: "STRATEGIST", icon: "🧠", side: "ally", stat: "INTELLIGENCE", hint: "Plans survival" },
-  { key: "tech", label: "HEALER / TECH", icon: "🔧", side: "ally", stat: "TECH", hint: "Keeps crew alive" },
-  { key: "betrayer", label: "THE BETRAYER", icon: "🐍", side: "threat", stat: "INTELLIGENCE", hint: "Backstabs you!" },
-  { key: "assassin", label: "THE ASSASSIN", icon: "💀", side: "threat", stat: "POWER", hint: "Hunting you down!" },
+  { key: "bodyguard", label: "BODYGUARD", icon: "🛡️", side: "ally", stat: "COMBAT", pokeStat: "atk", pokeShort: "ATK", hint: "Fights off threats" },
+  { key: "driver", label: "GETAWAY DRIVER", icon: "🏎️", side: "ally", stat: "SPEED", pokeStat: "spe", pokeShort: "SPD", hint: "Escapes the ambush" },
+  { key: "strategist", label: "STRATEGIST", icon: "🧠", side: "ally", stat: "INTELLIGENCE", pokeStat: "spd", pokeShort: "SP.D", hint: "Plans survival" },
+  { key: "tech", label: "HEALER / TANK", icon: "🔧", side: "ally", stat: "TECH", pokeStat: "hp", pokeShort: "HP", hint: "Keeps crew alive" },
+  { key: "betrayer", label: "THE BETRAYER", icon: "🐍", side: "threat", stat: "INTELLIGENCE", pokeStat: "spa", pokeShort: "SP.A", hint: "Backstabs you!" },
+  { key: "assassin", label: "THE ASSASSIN", icon: "💀", side: "threat", stat: "POWER", pokeStat: "atk", pokeShort: "ATK", hint: "Hunting you down!" },
 ];
 
 interface CrewState {
+  pokeMode: boolean;
   deck: Character[];
   slots: (Character | null)[];
   current: Character;
@@ -115,7 +142,8 @@ interface FraudState {
   deck: Character[];
   cards: Character[];
   prompt: string;
-  statKey: StatKey | "OVERALL" | "ALIGNMENT";
+  revealLabels: string[];
+  hideTypes: boolean;
   correctIdx: number;
   streak: number;
   lives: number;
@@ -159,6 +187,13 @@ export class ExtraModesController {
   // =======================================================================
   // MODE: $15 DREAM TEAM (ORIGINAL 5-ROLE LAYOUT + 2P PASS & PLAY)
   // =======================================================================
+  private budgetRankMetric(c: Character, role: BudgetRoleDef, pokeMode: boolean): number {
+    if (pokeMode && c.pokemonStats) {
+      return c.pokemonStats[role.pokeStat] * 2.2 + c.pokemonStats.bst * 0.45;
+    }
+    return c.stats[role.stat] * 3 + c.overall;
+  }
+
   startBudget(forceNew = false, force2P?: boolean): void {
     this.stopTimers();
     if (!forceNew && this.budgetState) {
@@ -166,9 +201,10 @@ export class ExtraModesController {
       return;
     }
     const s = this.host.getSettings();
+    const pokeMode = isPokemonOnly(s.selectedUniverses);
     const prev2P = this.budgetState?.is2P;
     const is2P = force2P !== undefined ? force2P : prev2P !== undefined ? prev2P : s.twoPlayerMode;
-    const rng = this.host.getRng("budget5role");
+    const rng = this.host.getRng(pokeMode ? "budget5role-poke" : "budget5role");
     const pool = drawDeck(s.selectedUniverses, 36, s.balancedMix, rng);
     const used = new Set<string>();
     const holoIds = new Set<string>();
@@ -177,7 +213,7 @@ export class ExtraModesController {
       const avail = pool.filter((c) => !used.has(c.id));
       const sample = avail.slice(0, Math.min(6, avail.length));
       const ranked = [...sample].sort(
-        (a, b) => (b.stats[role.stat] * 3 + b.overall) - (a.stats[role.stat] * 3 + a.overall)
+        (a, b) => this.budgetRankMetric(b, role, pokeMode) - this.budgetRankMetric(a, role, pokeMode)
       );
       const top = ranked[0] ?? pool[0];
       const mid = ranked[Math.floor(ranked.length / 2)] ?? ranked[1] ?? top;
@@ -207,7 +243,7 @@ export class ExtraModesController {
     const rivalPicks: BudgetOption[] = BUDGET_ROLES.map((role, idx) => {
       const price = rivalCombo[idx];
       const sorted = [...rivalPool].sort(
-        (a, b) => (b.stats[role.stat] * 3 + b.overall) - (a.stats[role.stat] * 3 + a.overall)
+        (a, b) => this.budgetRankMetric(b, role, pokeMode) - this.budgetRankMetric(a, role, pokeMode)
       );
       const pickIdx = price === 5 ? 0 : price === 3 ? Math.floor(sorted.length / 2) : sorted.length - 1;
       const chosen = sorted[Math.max(0, Math.min(sorted.length - 1, pickIdx))] ?? pool[idx];
@@ -217,6 +253,7 @@ export class ExtraModesController {
     });
 
     this.budgetState = {
+      pokeMode,
       rows,
       picks: Array(5).fill(null),
       p1LockedPicks: null,
@@ -306,34 +343,39 @@ export class ExtraModesController {
           <div class="kp-clash-panel budget-clash-panel">
             <div class="kp-clash-head">
               <span class="kp-score-pill prot">${leftLabel}: ${p1Wins}</span>
-              <span class="kp-clash-title">⚔️ ${st.is2P ? "P1 vs P2" : "5-ROLE"} $15 CLASH</span>
+              <span class="kp-clash-title">⚔️ ${st.is2P ? "P1 vs P2" : st.pokeMode ? "TYPE CLASH" : "5-ROLE"} $15</span>
               <span class="kp-score-pill kill">${rightLabel}: ${p2Wins}</span>
             </div>
 
             <div class="kp-pair-list">
               ${BUDGET_ROLES.map((role, i) => {
                 const row = st.clashRows[i];
+                const rIcon = st.pokeMode ? role.pokeIcon : role.icon;
+                const rLbl = st.pokeMode ? role.pokeLabel : role.label;
+                const rStat = st.pokeMode ? role.pokeShort : role.stat.slice(0, 3);
                 if (!row) {
-                  return `<div class="kp-pair-row waiting"><span>${role.icon} ${role.label} (${role.stat.slice(0, 3)}) — CLASHING...</span></div>`;
+                  return `<div class="kp-pair-row waiting"><span>${rIcon} ${rLbl} (${rStat}) — CLASHING...</span></div>`;
                 }
                 const rowCls = row.winner === "p1" ? "prot-win" : row.winner === "p2" ? "kill-win" : "tie-row";
                 const badgeCls = row.winner === "p1" ? "prot" : row.winner === "p2" ? "kill" : "tie";
                 const badgeLbl =
                   row.winner === "tie"
-                    ? `${role.icon} TIE`
+                    ? `${rIcon} TIE`
                     : st.is2P
-                    ? `${role.icon} ${row.winner === "p1" ? "P1" : "P2"}`
-                    : `${role.icon} ${row.winner === "p1" ? "WIN" : "LOSS"}`;
+                    ? `${rIcon} ${row.winner === "p1" ? "P1" : "P2"}`
+                    : `${rIcon} ${row.winner === "p1" ? "WIN" : "LOSS"}`;
                 return `
                   <div class="kp-pair-row ${rowCls}">
                     <div class="kp-pair-side">
                       <div class="kp-pair-img${row.p1.char.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(row.p1.char)}</div>
                       <span class="kp-pair-name">$${row.p1.price} ${escapeHTML(row.p1.char.name)}</span>
+                      ${row.p1Eff ? `<span class="kp-eff-tag eff-${row.p1Tone}">${row.p1Eff}</span>` : ""}
                       <strong class="kp-pair-pts">${row.p1Score}</strong>
                     </div>
                     <span class="kp-pair-badge ${badgeCls}">${badgeLbl}</span>
                     <div class="kp-pair-side right">
                       <strong class="kp-pair-pts">${row.p2Score}</strong>
+                      ${row.p2Eff ? `<span class="kp-eff-tag eff-${row.p2Tone}">${row.p2Eff}</span>` : ""}
                       <span class="kp-pair-name">$${row.p2.price} ${escapeHTML(row.p2.char.name)}</span>
                       <div class="kp-pair-img${row.p2.char.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(row.p2.char)}</div>
                     </div>
@@ -403,18 +445,27 @@ export class ExtraModesController {
         <div class="budget-role-board">
           ${BUDGET_ROLES.map((role, rIdx) => {
             const chosenCol = st.picks[rIdx];
+            const rIcon = st.pokeMode ? role.pokeIcon : role.icon;
+            const rLbl = st.pokeMode ? role.pokeLabel : role.label;
+            const rStat = st.pokeMode ? role.pokeShort : role.stat.slice(0, 3);
             return `
               <div class="budget-role-row">
                 <div class="budget-role-tag">
-                  <span>${role.icon}</span>
-                  <strong>${role.label}</strong>
-                  <small>${role.stat.slice(0, 3)}</small>
+                  <span>${rIcon}</span>
+                  <strong>${rLbl}</strong>
+                  <small>${rStat}</small>
                 </div>
                 <div class="budget-role-opts">
                   ${st.rows[rIdx]
                     .map((opt, colIdx) => {
                       const picked = chosenCol === colIdx;
                       const allowed = picked || this.canPickBudgetCell(st, rIdx, colIdx);
+                      const statLine = st.pokeMode && opt.char.pokemonStats
+                        ? `${role.pokeShort} ${opt.char.pokemonStats[role.pokeStat]} · BST ${opt.char.pokemonStats.bst}`
+                        : `${role.stat.slice(0, 3)} ${opt.char.stats[role.stat]} · OVR ${opt.char.overall}`;
+                      const typeStr = opt.char.pokemonTypes?.length
+                        ? `<span class="bopt-types">${typeBadgesHTML(opt.char.pokemonTypes, true)}</span>`
+                        : "";
                       return `
                         <button
                           type="button"
@@ -428,10 +479,11 @@ export class ExtraModesController {
                             ${portraitImgHTML(opt.char)}
                             <span class="bcard-price">$${opt.price}</span>
                             ${picked ? `<span class="bcard-check">✓</span>` : ""}
+                            ${typeStr}
                           </div>
                           <div class="bopt-info">
                             <span class="bopt-name">${escapeHTML(opt.char.name)}</span>
-                            <span class="bopt-stat">${role.stat.slice(0, 3)} ${opt.char.stats[role.stat]} · OVR ${opt.char.overall}</span>
+                            <span class="bopt-stat">${statLine}</span>
                           </div>
                         </button>`;
                     })
@@ -514,11 +566,30 @@ export class ExtraModesController {
       const role = BUDGET_ROLES[i];
       const p1 = p1Squad[i];
       const p2 = p2Squad[i];
-      const p1Score = Math.round(p1.char.stats[role.stat] * 3 + p1.char.overall * 0.45);
-      const p2Score = Math.round(p2.char.stats[role.stat] * 3 + p2.char.overall * 0.45);
+      const m1 = getPokemonMatchup(p1.char, p2.char);
+      const m2 = getPokemonMatchup(p2.char, p1.char);
+
+      const p1Score = st.pokeMode && p1.char.pokemonStats
+        ? Math.round((p1.char.pokemonStats[role.pokeStat] * 1.45 + p1.char.pokemonStats.bst * 0.22) * m1.factor)
+        : Math.round((p1.char.stats[role.stat] * 3 + p1.char.overall * 0.45) * m1.factor);
+      const p2Score = st.pokeMode && p2.char.pokemonStats
+        ? Math.round((p2.char.pokemonStats[role.pokeStat] * 1.45 + p2.char.pokemonStats.bst * 0.22) * m2.factor)
+        : Math.round((p2.char.stats[role.stat] * 3 + p2.char.overall * 0.45) * m2.factor);
+
       const winner: "p1" | "p2" | "tie" = p1Score > p2Score ? "p1" : p2Score > p1Score ? "p2" : "tie";
 
-      st.clashRows.push({ role, p1, p2, p1Score, p2Score, winner });
+      st.clashRows.push({
+        role,
+        p1,
+        p2,
+        p1Score,
+        p2Score,
+        p1Eff: m1.short,
+        p1Tone: m1.tone,
+        p2Eff: m2.short,
+        p2Tone: m2.tone,
+        winner,
+      });
       this.host.sound.lock(winner !== "p2");
       this.host.fx.shake(winner === "p2");
       this.renderBudget();
@@ -562,13 +633,15 @@ export class ExtraModesController {
       return;
     }
     const s = this.host.getSettings();
-    const rng = this.host.getRng("crew");
+    const pokeMode = isPokemonOnly(s.selectedUniverses);
+    const rng = this.host.getRng(pokeMode ? "crew-poke" : "crew");
     const deck = drawDeck(s.selectedUniverses, 20, s.balancedMix, rng);
     const current = deck.pop()!;
     const holoIds = new Set<string>();
     if (this.host.rollHolo(current)) holoIds.add(current.id);
 
     this.crewState = {
+      pokeMode,
       deck,
       slots: Array(6).fill(null),
       current,
@@ -611,7 +684,42 @@ export class ExtraModesController {
     this.renderCrew();
   }
 
-  private scoreCrew(st: CrewState): { allyScore: number; threatScore: number; survived: boolean } {
+  private scoreCrew(st: CrewState): { allyScore: number; threatScore: number; survived: boolean; typeNote: string } {
+    if (st.pokeMode) {
+      const allies = st.slots.slice(0, 4).filter((c): c is Character => Boolean(c));
+      const threats = st.slots.slice(4, 6).filter((c): c is Character => Boolean(c));
+      let allyScore = 0;
+      let threatScore = 0;
+      let allyMultSum = 0;
+      let threatMultSum = 0;
+
+      allies.forEach((c, idx) => {
+        const role = CREW_ROLES[idx];
+        const avgEff = threats.reduce((acc, t) => acc + getPokemonMatchup(c, t).factor, 0) / Math.max(1, threats.length);
+        allyMultSum += avgEff;
+        const base = (c.pokemonStats?.bst ?? 450) * 0.28 + (c.pokemonStats?.[role.pokeStat] ?? 75) * 1.45;
+        allyScore += Math.round(base * avgEff);
+      });
+
+      threats.forEach((c, tIdx) => {
+        const role = CREW_ROLES[tIdx + 4];
+        const avgEff = allies.reduce((acc, a) => acc + getPokemonMatchup(c, a).factor, 0) / Math.max(1, allies.length);
+        threatMultSum += avgEff;
+        const base = ((c.pokemonStats?.bst ?? 450) * 0.28 + (c.pokemonStats?.[role.pokeStat] ?? 75) * 1.45) * 1.92;
+        threatScore += Math.round(base * avgEff);
+      });
+
+      const allyAvg = allyMultSum / Math.max(1, allies.length);
+      const threatAvg = threatMultSum / Math.max(1, threats.length);
+      const typeNote =
+        allyAvg >= threatAvg + 0.1
+          ? "🔥 TYPE ADVANTAGE!"
+          : threatAvg >= allyAvg + 0.1
+          ? "⚠️ THREATS COUNTERED YOUR TYPES!"
+          : "18×18 TYPE MATCHUPS APPLIED";
+      return { allyScore, threatScore, survived: allyScore >= threatScore, typeNote };
+    }
+
     let allyScore = 0;
     let threatScore = 0;
     st.slots.forEach((c, idx) => {
@@ -621,7 +729,7 @@ export class ExtraModesController {
       if (role.side === "ally") allyScore += val;
       else threatScore += Math.round(val * 1.92);
     });
-    return { allyScore, threatScore, survived: allyScore >= threatScore };
+    return { allyScore, threatScore, survived: allyScore >= threatScore, typeNote: "" };
   }
 
   private renderCrew(): void {
@@ -637,7 +745,7 @@ export class ExtraModesController {
             st.complete && verdict
               ? `<div class="outcome-banner crew-verdict-banner">
                   <div class="outcome-word ${verdict.survived ? "" : "defeat"}">${verdict.survived ? "🛡️ YOU SURVIVED!" : "💀 YOU'RE COOKED!"}</div>
-                  <div class="outcome-sub">CREW ${verdict.allyScore} vs THREATS ${verdict.threatScore}</div>
+                  <div class="outcome-sub">CREW ${verdict.allyScore} vs THREATS ${verdict.threatScore}${verdict.typeNote ? ` · ${verdict.typeNote}` : ""}</div>
                   <div class="extra-btn-row">
                     <button type="button" id="crewShareBtn" class="comic-cta secondary">📋 COPY CREW</button>
                     <button type="button" id="crewAgainBtn" class="comic-cta">↻ NEW CREW</button>
@@ -663,6 +771,11 @@ export class ExtraModesController {
           ${CREW_ROLES.map((role, idx) => {
             const c = st.slots[idx];
             const slam = st.justSlammed === idx ? "slam" : "";
+            const statLine = c
+              ? st.pokeMode && c.pokemonStats
+                ? `${role.pokeShort} ${c.pokemonStats[role.pokeStat]} · BST ${c.pokemonStats.bst}`
+                : `${role.stat.slice(0, 3)} ${c.stats[role.stat]} · OVR ${c.overall}`
+              : "";
             return `
               <button
                 type="button"
@@ -680,7 +793,7 @@ export class ExtraModesController {
                         <div class="crew-thumb${c.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(c)}</div>
                         <div class="crew-char-meta">
                           <strong>${escapeHTML(c.name)}</strong>
-                          <span>${role.stat.slice(0, 3)} ${c.stats[role.stat]} · OVR ${c.overall}</span>
+                          <span>${statLine}</span>
                         </div>
                       </div>`
                     : `<div class="crew-empty-hint">TAP TO LOCK HERE · ${role.hint}</div>`
@@ -732,7 +845,8 @@ export class ExtraModesController {
       deck,
       cards: [],
       prompt: "",
-      statKey: "OVERALL",
+      revealLabels: [],
+      hideTypes: false,
       correctIdx: 0,
       streak: 0,
       lives: 3,
@@ -750,63 +864,154 @@ export class ExtraModesController {
     if (!st) return;
     this.stopTimers();
     const s = this.host.getSettings();
+    const pokeMode = isPokemonOnly(s.selectedUniverses);
     if (st.deck.length < 6) {
       st.deck = drawDeck(s.selectedUniverses, 60, s.balancedMix, Math.random);
     }
 
     let cards: Character[] = [];
     let prompt = "";
-    let statKey: StatKey | "OVERALL" | "ALIGNMENT" = "OVERALL";
+    let revealLabels: string[] = [];
+    let hideTypes = false;
     let correctIdx = 0;
 
-    for (let attempt = 0; attempt < 12; attempt++) {
-      const sample = [st.deck.pop()!, st.deck.pop()!, st.deck.pop()!, st.deck.pop()!].filter(Boolean);
-      if (sample.length < 4) {
-        st.deck = drawDeck(s.selectedUniverses, 60, s.balancedMix, Math.random);
-        continue;
-      }
-      const modeRoll = Math.floor(Math.random() * 4);
-      if (modeRoll === 0) {
-        const vals = sample.map((c) => c.overall);
-        const min = Math.min(...vals);
-        if (vals.filter((v) => v === min).length === 1) {
-          cards = sample;
-          prompt = "WHO HAS THE LOWEST OVERALL?";
-          statKey = "OVERALL";
-          correctIdx = vals.indexOf(min);
-          break;
+    if (pokeMode) {
+      for (let attempt = 0; attempt < 18; attempt++) {
+        const sample = [st.deck.pop()!, st.deck.pop()!, st.deck.pop()!, st.deck.pop()!].filter(Boolean);
+        if (sample.length < 4) {
+          st.deck = drawDeck(s.selectedUniverses, 60, s.balancedMix, Math.random);
+          continue;
         }
-      } else if (modeRoll === 1) {
-        const vals = sample.map((c) => c.overall);
-        const max = Math.max(...vals);
-        if (vals.filter((v) => v === max).length === 1) {
-          cards = sample;
-          prompt = "WHO HAS THE HIGHEST OVERALL?";
-          statKey = "OVERALL";
-          correctIdx = vals.indexOf(max);
-          break;
-        }
-      } else {
-        const sk = STAT_KEYS[Math.floor(Math.random() * STAT_KEYS.length)];
-        const wantMax = Math.random() > 0.5;
-        const vals = sample.map((c) => c.stats[sk]);
-        const target = wantMax ? Math.max(...vals) : Math.min(...vals);
-        if (vals.filter((v) => v === target).length === 1) {
-          cards = sample;
-          prompt = wantMax ? `WHO HAS THE HIGHEST ${sk}?` : `WHO HAS THE LOWEST ${sk}?`;
-          statKey = sk;
-          correctIdx = vals.indexOf(target);
-          break;
-        }
-      }
-    }
+        const roll = Math.floor(Math.random() * 5);
 
-    if (cards.length < 4) {
-      cards = drawDeck(s.selectedUniverses, 4, s.balancedMix, Math.random);
-      const vals = cards.map((c) => c.overall);
-      correctIdx = vals.indexOf(Math.min(...vals));
-      prompt = "WHO HAS THE LOWEST OVERALL?";
-      statKey = "OVERALL";
+        if (roll === 0) {
+          // Highest / Lowest BST
+          const wantMax = Math.random() > 0.5;
+          const vals = sample.map((c) => c.pokemonStats?.bst ?? 400);
+          const target = wantMax ? Math.max(...vals) : Math.min(...vals);
+          if (vals.filter((v) => v === target).length === 1) {
+            cards = sample;
+            prompt = wantMax ? "WHO HAS THE HIGHEST BASE STAT TOTAL (BST)?" : "WHO HAS THE LOWEST BASE STAT TOTAL (BST)?";
+            revealLabels = vals.map((v) => `BST ${v}`);
+            correctIdx = vals.indexOf(target);
+            break;
+          }
+        } else if (roll === 1 || roll === 2) {
+          // Canonical 6 Pokémon base stats
+          const pDef = POKE_STATS[Math.floor(Math.random() * POKE_STATS.length)];
+          const wantMax = Math.random() > 0.45;
+          const vals = sample.map((c) => c.pokemonStats?.[pDef.key] ?? 70);
+          const target = wantMax ? Math.max(...vals) : Math.min(...vals);
+          if (vals.filter((v) => v === target).length === 1) {
+            cards = sample;
+            prompt = wantMax ? `WHO HAS THE HIGHEST BASE ${pDef.label}?` : `WHO HAS THE LOWEST BASE ${pDef.label}?`;
+            revealLabels = vals.map((v) => `${pDef.short} ${v}`);
+            correctIdx = vals.indexOf(target);
+            break;
+          }
+        } else if (roll === 3) {
+          // Unique Pokémon type odd-one-out
+          const typeFreq = new Map<PokemonType, number[]>();
+          sample.forEach((c, idx) => {
+            c.pokemonTypes?.forEach((t) => {
+              const arr = typeFreq.get(t) ?? [];
+              arr.push(idx);
+              typeFreq.set(t, arr);
+            });
+          });
+          const uniques = [...typeFreq.entries()].filter(([, idxs]) => idxs.length === 1);
+          if (uniques.length > 0) {
+            const [pickedType, idxs] = uniques[Math.floor(Math.random() * uniques.length)];
+            const meta = POKE_TYPE_META[pickedType];
+            cards = sample;
+            prompt = `WHICH ONE IS THE ONLY ${meta.icon} ${meta.label} TYPE?`;
+            revealLabels = sample.map((c) =>
+              (c.pokemonTypes ?? []).map((t) => POKE_TYPE_META[t].short).join("/")
+            );
+            hideTypes = true;
+            correctIdx = idxs[0];
+            break;
+          }
+        } else {
+          // Super effective vs a target type
+          const targetType = ALL_POKE_TYPES[Math.floor(Math.random() * ALL_POKE_TYPES.length)];
+          const mults = sample.map((c) =>
+            Math.max(...(c.pokemonTypes ?? ["normal"]).map((t) => getTypeMultiplier(t, [targetType])))
+          );
+          const superIdxs = mults.map((m, i) => (m >= 2 ? i : -1)).filter((i) => i >= 0);
+          if (superIdxs.length === 1) {
+            const tm = POKE_TYPE_META[targetType];
+            cards = sample;
+            prompt = `WHO IS SUPER EFFECTIVE (2×) VS ${tm.icon} ${tm.label}?`;
+            revealLabels = sample.map((c, idx) => {
+              const m = mults[idx];
+              const types = (c.pokemonTypes ?? []).map((t) => POKE_TYPE_META[t].short).join("/");
+              return m >= 2 ? `🔥 ${m}× (${types})` : `${m}× (${types})`;
+            });
+            hideTypes = true;
+            correctIdx = superIdxs[0];
+            break;
+          }
+        }
+      }
+
+      if (cards.length < 4) {
+        cards = drawDeck(s.selectedUniverses, 4, s.balancedMix, Math.random);
+        const vals = cards.map((c) => c.pokemonStats?.bst ?? 400);
+        correctIdx = vals.indexOf(Math.max(...vals));
+        prompt = "WHO HAS THE HIGHEST BASE STAT TOTAL (BST)?";
+        revealLabels = vals.map((v) => `BST ${v}`);
+      }
+    } else {
+      for (let attempt = 0; attempt < 12; attempt++) {
+        const sample = [st.deck.pop()!, st.deck.pop()!, st.deck.pop()!, st.deck.pop()!].filter(Boolean);
+        if (sample.length < 4) {
+          st.deck = drawDeck(s.selectedUniverses, 60, s.balancedMix, Math.random);
+          continue;
+        }
+        const modeRoll = Math.floor(Math.random() * 4);
+        if (modeRoll === 0) {
+          const vals = sample.map((c) => c.overall);
+          const min = Math.min(...vals);
+          if (vals.filter((v) => v === min).length === 1) {
+            cards = sample;
+            prompt = "WHO HAS THE LOWEST OVERALL?";
+            revealLabels = vals.map((v) => `OVR ${v}`);
+            correctIdx = vals.indexOf(min);
+            break;
+          }
+        } else if (modeRoll === 1) {
+          const vals = sample.map((c) => c.overall);
+          const max = Math.max(...vals);
+          if (vals.filter((v) => v === max).length === 1) {
+            cards = sample;
+            prompt = "WHO HAS THE HIGHEST OVERALL?";
+            revealLabels = vals.map((v) => `OVR ${v}`);
+            correctIdx = vals.indexOf(max);
+            break;
+          }
+        } else {
+          const sk = STAT_KEYS[Math.floor(Math.random() * STAT_KEYS.length)];
+          const wantMax = Math.random() > 0.5;
+          const vals = sample.map((c) => c.stats[sk]);
+          const target = wantMax ? Math.max(...vals) : Math.min(...vals);
+          if (vals.filter((v) => v === target).length === 1) {
+            cards = sample;
+            prompt = wantMax ? `WHO HAS THE HIGHEST ${sk}?` : `WHO HAS THE LOWEST ${sk}?`;
+            revealLabels = vals.map((v) => `${sk.slice(0, 3)} ${v}`);
+            correctIdx = vals.indexOf(target);
+            break;
+          }
+        }
+      }
+
+      if (cards.length < 4) {
+        cards = drawDeck(s.selectedUniverses, 4, s.balancedMix, Math.random);
+        const vals = cards.map((c) => c.overall);
+        correctIdx = vals.indexOf(Math.min(...vals));
+        prompt = "WHO HAS THE LOWEST OVERALL?";
+        revealLabels = vals.map((v) => `OVR ${v}`);
+      }
     }
 
     cards.forEach((c) => {
@@ -815,7 +1020,8 @@ export class ExtraModesController {
 
     st.cards = cards;
     st.prompt = prompt;
-    st.statKey = statKey;
+    st.revealLabels = revealLabels;
+    st.hideTypes = hideTypes;
     st.correctIdx = correctIdx;
     st.timeLeftMs = 5000;
     st.answeredIdx = null;
@@ -910,10 +1116,9 @@ export class ExtraModesController {
         <div class="fraud-grid">
           ${st.cards
             .map((c, idx) => {
-              const val = st.statKey === "OVERALL" ? c.overall : st.statKey === "ALIGNMENT" ? c.alignment : c.stats[st.statKey];
               const isCorrect = idx === st.correctIdx;
               const isWrongPick = revealed && idx === st.answeredIdx && !isCorrect;
-              const pill = revealed ? `${st.statKey === "OVERALL" ? "OVR" : st.statKey.slice(0, 3)} ${val}` : "";
+              const pill = revealed ? (st.revealLabels[idx] ?? "") : "";
               return `
                 <button
                   type="button"
@@ -925,6 +1130,7 @@ export class ExtraModesController {
                     size: "lg",
                     topRightPill: pill,
                     neutral: !revealed && this.host.getSettings().hideRarityInBlind,
+                    hidePokeTypes: st.hideTypes && !revealed,
                   })}
                 </button>`;
             })

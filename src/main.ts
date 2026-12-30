@@ -27,14 +27,32 @@ import {
   type PlayerRecords,
 } from "./storage";
 import {
+  getDefenseProfile,
+  getPokemonMatchup,
+  POKE_TYPE_META,
+} from "./pokemonTypes";
+import {
   GAME_MODES,
+  isPokemonOnly,
+  POKE_STATS,
   UNIVERSE_META,
   type AppSettings,
   type Difficulty,
   type GameMode,
   type KPVerdictMode,
+  type PokeStatKey,
+  type PokemonType,
 } from "./types";
-import { copyToClipboard, escapeHTML, getCardTier, heroCardHTML, initCardInspector, initHoloTiltDelegation, portraitImgHTML } from "./ui";
+import {
+  copyToClipboard,
+  escapeHTML,
+  getCardTier,
+  heroCardHTML,
+  initCardInspector,
+  initHoloTiltDelegation,
+  portraitImgHTML,
+  updateUniBadgeEl,
+} from "./ui";
 
 const staleModes = new Set<GameMode>();
 
@@ -231,11 +249,7 @@ function runCardSpin(
       img.src = rnd.portrait;
       img.classList.toggle("is-pokemon", rnd.universe === "POKEMON");
       nameEl.textContent = rnd.name;
-      if (uniEl) {
-        const meta = UNIVERSE_META[rnd.universe];
-        uniEl.textContent = meta.label;
-        uniEl.setAttribute("style", `--uni-bg:${meta.bg};--uni-fg:${meta.color}`);
-      }
+      updateUniBadgeEl(uniEl, rnd);
       sound.tick(step);
       step++;
       activeSpinTimer = window.setTimeout(tick, 38 + step * 7);
@@ -243,11 +257,7 @@ function runCardSpin(
       img.src = finalChar.portrait;
       img.classList.toggle("is-pokemon", finalChar.universe === "POKEMON");
       nameEl.textContent = finalChar.name;
-      if (uniEl) {
-        const meta = UNIVERSE_META[finalChar.universe];
-        uniEl.textContent = meta.label;
-        uniEl.setAttribute("style", `--uni-bg:${meta.bg};--uni-fg:${meta.color}`);
-      }
+      updateUniBadgeEl(uniEl, finalChar);
       frame?.classList.remove("spinning");
       frame?.classList.add("snap-in");
       window.setTimeout(() => frame?.classList.remove("snap-in"), 340);
@@ -335,6 +345,7 @@ function renderHeaderBars(): void {
   const sel = new Set(settings.selectedUniverses);
   const totalCount = settings.selectedUniverses.reduce((s, u) => s + UNIVERSE_COUNTS[u], 0);
   const allOn = sel.size === ALL_UNIVERSES.length;
+  const pokeOnly = isPokemonOnly(settings.selectedUniverses);
 
   catSummaryText.textContent = allOn
     ? `ALL · ${ROSTER.length.toLocaleString()}`
@@ -393,20 +404,25 @@ function renderHeaderBars(): void {
       saveSettings(settings);
       sound.reroll();
       const cnt = settings.selectedUniverses.reduce((s, x) => s + UNIVERSE_COUNTS[x], 0);
-      showToast(`Pool: ${settings.selectedUniverses.join(" + ")} (${cnt.toLocaleString()} cards)`);
+      if (isPokemonOnly(settings.selectedUniverses)) {
+        showToast(`🔴 Pokémon Mode — Original Base Stats & 18×18 Type Matchups active!`);
+      } else {
+        showToast(`Pool: ${settings.selectedUniverses.join(" + ")} (${cnt.toLocaleString()} cards)`);
+      }
       renderHeaderBars();
       initTwoPForCurrentMode();
       restartActiveMode(true);
     });
   });
 
-  modeSwitcher.innerHTML = GAME_MODES.map(
-    (m) => `
+  modeSwitcher.innerHTML = GAME_MODES.map((m) => {
+    const label = pokeOnly && m.id === "stat" ? "6-STAT RAID" : m.label;
+    return `
       <button type="button" role="tab" class="mode-tab" aria-selected="${m.id === activeMode}" data-mode="${m.id}">
-        <span>${m.icon} ${m.label}</span>
+        <span>${m.icon} ${label}</span>
         ${m.badge ? `<span class="tab-new-dot">${m.badge}</span>` : ""}
-      </button>`
-  ).join("");
+      </button>`;
+  }).join("");
 
   modeSwitcher.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((tab) => {
     tab.addEventListener("click", () => switchMode(tab.dataset.mode as GameMode));
@@ -417,14 +433,16 @@ function renderHeaderBars(): void {
 }
 
 // =========================================================================
-// MODE 1: 7-STAT ROLL (DIFFICULTY TOGGLE + SYNERGY + 2P + DAILY)
+// MODE 1: 7-STAT ROLL (OR 6-STAT POKÉMON BOSS RAID WITH TYPE EFFECTIVENESS!)
 // =========================================================================
 interface StatGameState {
+  pokeMode: boolean;
   target: Character;
   targetThreat: number;
   deck: Character[];
   current: Character;
   assigned: Partial<Record<StatKey, Character>>;
+  assignedPoke: Partial<Record<PokeStatKey, Character>>;
   rerollsLeft: number;
   spinning: boolean;
   tallying: boolean;
@@ -434,19 +452,38 @@ interface StatGameState {
   displayedScore: number;
   tallyActiveStat: StatKey | null;
   justSlammedStat: StatKey | null;
+  tallyActivePoke: PokeStatKey | null;
+  justSlammedPoke: PokeStatKey | null;
 }
 
-function computeThreat(target: Character, diff: Difficulty): number {
+function computeThreat(target: Character, diff: Difficulty, pokeMode: boolean): number {
+  if (pokeMode && target.pokemonStats) {
+    const base = Math.round(Math.max(480, Math.min(610, target.pokemonStats.bst * 0.96)));
+    const diffBoost = diff === "NIGHTMARE" ? 95 : diff === "HARD" ? 45 : 0;
+    return base + diffBoost;
+  }
   const multiBoost = settings.selectedUniverses.length >= 2 ? 4 : 0;
   const diffBoost = diff === "NIGHTMARE" ? 12 : diff === "HARD" ? 6 : 0;
   return target.threatLevel + multiBoost + diffBoost;
 }
 
+function getPokeSlotEffective(c: Character, stat: PokeStatKey, boss: Character) {
+  const raw = c.pokemonStats?.[stat] ?? 75;
+  const matchup = getPokemonMatchup(c, boss);
+  const effective = Math.round(raw * matchup.factor);
+  return { raw, effective, matchup };
+}
+
 function createFreshStatState(): StatGameState {
-  const rng = getRoundRng("stat");
-  const deck = drawDeck(settings.selectedUniverses, 40, settings.balancedMix, rng);
+  const pokeMode = isPokemonOnly(settings.selectedUniverses);
+  const rng = getRoundRng(pokeMode ? "stat-poke" : "stat");
+  const deck = drawDeck(settings.selectedUniverses, 44, settings.balancedMix, rng);
   let targetPool = deck;
-  if (settings.difficulty === "NIGHTMARE") {
+  if (pokeMode) {
+    const minBst = settings.difficulty === "NIGHTMARE" ? 580 : settings.difficulty === "HARD" ? 520 : 460;
+    const bosses = deck.filter((c) => (c.pokemonStats?.bst ?? 0) >= minBst);
+    if (bosses.length) targetPool = bosses;
+  } else if (settings.difficulty === "NIGHTMARE") {
     const titans = deck.filter((c) => c.overall >= 90);
     if (titans.length) targetPool = titans;
   } else if (settings.difficulty === "HARD") {
@@ -459,12 +496,14 @@ function createFreshStatState(): StatGameState {
   rollHolo(current);
 
   return {
+    pokeMode,
     target,
-    targetThreat: computeThreat(target, settings.difficulty),
+    targetThreat: computeThreat(target, settings.difficulty, pokeMode),
     deck: rest,
     current,
     assigned: {},
-    rerollsLeft: 1,
+    assignedPoke: {},
+    rerollsLeft: pokeMode ? 2 : 1,
     spinning: false,
     tallying: false,
     complete: false,
@@ -473,6 +512,8 @@ function createFreshStatState(): StatGameState {
     displayedScore: 0,
     tallyActiveStat: null,
     justSlammedStat: null,
+    tallyActivePoke: null,
+    justSlammedPoke: null,
   };
 }
 
@@ -495,7 +536,8 @@ function startNewStatGame(animate = true): void {
 
 function drawNextStatCard(): Character {
   if (statState.deck.length === 0) {
-    const used = new Set<string>([statState.target.id, ...Object.values(statState.assigned).map((c) => c!.id)]);
+    const assignedChars = statState.pokeMode ? Object.values(statState.assignedPoke) : Object.values(statState.assigned);
+    const used = new Set<string>([statState.target.id, ...assignedChars.map((c) => c!.id)]);
     statState.deck = drawDeck(settings.selectedUniverses, 20, settings.balancedMix, Math.random, used);
   }
   const next = statState.deck.pop()!;
@@ -516,6 +558,55 @@ function rerollStatCard(): void {
     statState.spinning = false;
     render();
   });
+}
+
+function lockPokeStatSlot(stat: PokeStatKey): void {
+  if (statState.spinning || statState.tallying || statState.complete || statState.assignedPoke[stat]) return;
+  const char = statState.current;
+  const { effective, matchup } = getPokeSlotEffective(char, stat, statState.target);
+  const statDef = POKE_STATS.find((x) => x.key === stat)!;
+  const fromEl = document.getElementById("stat-draw-frame");
+  const toEl = document.querySelector<HTMLElement>(`[data-poke-slot="${stat}"]`);
+  flyCardTo(fromEl, toEl, char);
+
+  statState.assignedPoke[stat] = char;
+  statState.justSlammedPoke = stat;
+  const isCrit = matchup.raw >= 2 || effective >= 125;
+  sound.lock(isCrit);
+  fx.boostSpeed(isCrit ? 0.16 : 0.08);
+  fx.shake(isCrit || matchup.raw === 0);
+
+  if (toEl) {
+    const r = toEl.getBoundingClientRect();
+    const cx = r.left + r.width / 2;
+    const cy = r.top + r.height / 2;
+    const burstColor = matchup.raw >= 4 ? "#facc15" : matchup.raw >= 2 ? "#4ade80" : matchup.raw === 0 ? "#ef4444" : char.accent;
+    fx.burst(cx, cy, burstColor, isCrit ? 32 : 16);
+    if (matchup.raw >= 4) fx.popWord(cx, r.top, "⚡ 4× ULTRA!", "#facc15", `+${effective} ${statDef.short}`);
+    else if (matchup.raw >= 2) fx.popWord(cx, r.top, "🔥 2× SUPER!", "#4ade80", `+${effective} ${statDef.short}`);
+    else if (matchup.raw === 0) fx.popWord(cx, r.top, "🚫 0× IMMUNE!", "#ef4444", `+${effective} ${statDef.short}`);
+    else if (matchup.raw < 1) fx.popWord(cx, r.top, "🛡️ RESISTED", "#fb923c", `+${effective} ${statDef.short}`);
+    else if (effective >= 125) fx.popWord(cx, r.top, "BOOM!", "#facc15", `+${effective} ${statDef.short}`);
+  }
+
+  const filled = Object.keys(statState.assignedPoke).length;
+  if (filled === POKE_STATS.length) {
+    statState.tallying = true;
+    render();
+    void runStatTally();
+  } else {
+    statState.current = drawNextStatCard();
+    statState.spinning = true;
+    render();
+    window.setTimeout(() => {
+      if (activeMode !== "stat") return;
+      runCardSpin("stat-draw-img", "stat-draw-name", "stat-draw-uni", "stat-draw-frame", statState.current, () => {
+        statState.spinning = false;
+        statState.justSlammedPoke = null;
+        render();
+      });
+    }, 100);
+  }
 }
 
 function lockStatSlot(stat: StatKey): void {
@@ -561,38 +652,88 @@ function lockStatSlot(stat: StatKey): void {
 
 async function runStatTally(): Promise<void> {
   statState.displayedScore = 0;
-  for (let i = 0; i < STATS.length; i++) {
-    const s = STATS[i];
-    if (activeMode !== "stat") return;
-    const c = statState.assigned[s.key];
-    if (!c) continue;
-    statState.tallyActiveStat = s.key;
-    statState.displayedScore += c.stats[s.key];
-    sound.tally(i);
-    render();
-    await sleep(170);
-  }
 
-  const uniCounts: Partial<Record<Universe, number>> = {};
-  Object.values(statState.assigned).forEach((c) => {
-    if (c) uniCounts[c.universe] = (uniCounts[c.universe] ?? 0) + 1;
-  });
-  let synUni: Universe | null = null;
-  for (const [u, cnt] of Object.entries(uniCounts)) {
-    if ((cnt ?? 0) >= 3) {
-      synUni = u as Universe;
-      break;
+  if (statState.pokeMode) {
+    let superCount = 0;
+    const typeCounts: Partial<Record<PokemonType, number>> = {};
+
+    for (let i = 0; i < POKE_STATS.length; i++) {
+      const s = POKE_STATS[i];
+      if (activeMode !== "stat") return;
+      const c = statState.assignedPoke[s.key];
+      if (!c) continue;
+      const { effective, matchup } = getPokeSlotEffective(c, s.key, statState.target);
+      if (matchup.raw >= 2) superCount++;
+      c.pokemonTypes?.forEach((t) => {
+        typeCounts[t] = (typeCounts[t] ?? 0) + 1;
+      });
+      statState.tallyActivePoke = s.key;
+      statState.displayedScore += effective;
+      sound.tally(i);
+      render();
+      await sleep(170);
     }
-  }
-  if (synUni) {
-    statState.synergyBonus = 6;
-    statState.synergyLabel = `${UNIVERSE_META[synUni].label} x${uniCounts[synUni]} SYNERGY (+6)`;
-    statState.displayedScore += 6;
-    fx.popWord(window.innerWidth * 0.5, window.innerHeight * 0.4, "⚡ SYNERGY +6!", "#38bdf8", statState.synergyLabel);
-    await sleep(260);
+
+    const bonuses: string[] = [];
+    if (superCount >= 3) {
+      statState.synergyBonus += 40;
+      statState.displayedScore += 40;
+      bonuses.push(`🔥 ${superCount}× TYPE COUNTER (+40)`);
+    }
+    let gymType: PokemonType | null = null;
+    for (const [t, cnt] of Object.entries(typeCounts)) {
+      if ((cnt ?? 0) >= 3) {
+        gymType = t as PokemonType;
+        break;
+      }
+    }
+    if (gymType) {
+      statState.synergyBonus += 35;
+      statState.displayedScore += 35;
+      bonuses.push(`${POKE_TYPE_META[gymType].icon} ${POKE_TYPE_META[gymType].label} GYM (+35)`);
+    }
+    if (bonuses.length > 0) {
+      statState.synergyLabel = bonuses.join(" · ");
+      fx.popWord(window.innerWidth * 0.5, window.innerHeight * 0.4, `⚡ BONUS +${statState.synergyBonus}!`, "#38bdf8", statState.synergyLabel);
+      await sleep(260);
+    }
+
+    statState.tallyActivePoke = null;
+  } else {
+    for (let i = 0; i < STATS.length; i++) {
+      const s = STATS[i];
+      if (activeMode !== "stat") return;
+      const c = statState.assigned[s.key];
+      if (!c) continue;
+      statState.tallyActiveStat = s.key;
+      statState.displayedScore += c.stats[s.key];
+      sound.tally(i);
+      render();
+      await sleep(170);
+    }
+
+    const uniCounts: Partial<Record<Universe, number>> = {};
+    Object.values(statState.assigned).forEach((c) => {
+      if (c) uniCounts[c.universe] = (uniCounts[c.universe] ?? 0) + 1;
+    });
+    let synUni: Universe | null = null;
+    for (const [u, cnt] of Object.entries(uniCounts)) {
+      if ((cnt ?? 0) >= 3) {
+        synUni = u as Universe;
+        break;
+      }
+    }
+    if (synUni) {
+      statState.synergyBonus = 6;
+      statState.synergyLabel = `${UNIVERSE_META[synUni].label} x${uniCounts[synUni]} SYNERGY (+6)`;
+      statState.displayedScore += 6;
+      fx.popWord(window.innerWidth * 0.5, window.innerHeight * 0.4, "⚡ SYNERGY +6!", "#38bdf8", statState.synergyLabel);
+      await sleep(260);
+    }
+
+    statState.tallyActiveStat = null;
   }
 
-  statState.tallyActiveStat = null;
   statState.tallying = false;
   statState.complete = true;
   const won = statState.displayedScore >= statState.targetThreat;
@@ -613,8 +754,42 @@ function renderStatMode(): void {
   if (renderTwoPHandoffIfNeeded(() => startNewStatGame(true))) return;
 
   const won = statState.displayedScore >= statState.targetThreat;
-  const renderSlotRow = (row: 1 | 2) =>
-    STATS.filter((s) => s.row === row)
+  const pokeMode = statState.pokeMode;
+
+  const renderSlotRow = (row: 1 | 2) => {
+    if (pokeMode) {
+      return POKE_STATS.filter((s) => s.row === row)
+        .map((s) => {
+          const c = statState.assignedPoke[s.key];
+          const slam = statState.justSlammedPoke === s.key ? "slam" : "";
+          const lit = statState.tallyActivePoke === s.key ? "tally-lit" : "";
+          const tierCls = c ? `slot-tier-${getCardTier(c.overall).id}` : "";
+          const calc = c ? getPokeSlotEffective(c, s.key, statState.target) : null;
+          return `
+            <div class="stat-col">
+              <div class="stat-col-label" style="--stat-c:${s.color}">${s.short}</div>
+              <button
+                type="button"
+                class="stat-slot ${c ? `filled ${tierCls}` : "open"} ${slam} ${lit}"
+                data-poke-slot="${s.key}"
+                ${c || statState.spinning || statState.tallying || statState.complete ? "disabled" : ""}
+              >
+                ${
+                  c && calc
+                    ? `<div class="slot-art poke-bg">
+                        ${portraitImgHTML(c)}
+                        ${calc.matchup.short ? `<span class="slot-eff-tag eff-${calc.matchup.tone}">${calc.matchup.short}</span>` : ""}
+                        <span class="slot-score ${calc.matchup.raw >= 2 || calc.effective >= 125 ? "crit" : ""}">${calc.effective}</span>
+                      </div>
+                      <div class="slot-footer-name">${escapeHTML(c.name)}</div>`
+                    : `<span class="slot-plus">+</span><span class="slot-empty-lbl">${s.label}</span>`
+                }
+              </button>
+            </div>`;
+        })
+        .join("");
+    }
+    return STATS.filter((s) => s.row === row)
       .map((s) => {
         const c = statState.assigned[s.key];
         const slam = statState.justSlammedStat === s.key ? "slam" : "";
@@ -642,6 +817,28 @@ function renderStatMode(): void {
           </div>`;
       })
       .join("");
+  };
+
+  let ribbonHTML = `<div class="action-ribbon compact-ribbon">TAP A STAT SLOT BELOW!</div>`;
+  if (pokeMode && !statState.complete) {
+    const m = getPokemonMatchup(statState.current, statState.target);
+    if (statState.spinning) {
+      ribbonHTML = `<div class="action-ribbon compact-ribbon">ROLLING POKÉMON...</div>`;
+    } else if (m.tone !== "neutral") {
+      ribbonHTML = `<div class="action-ribbon compact-ribbon poke-match-ribbon eff-${m.tone}">${m.label} VS ${escapeHTML(statState.target.name)}!</div>`;
+    } else {
+      ribbonHTML = `<div class="action-ribbon compact-ribbon">1× NEUTRAL VS ${escapeHTML(statState.target.name)} · PICK A STAT!</div>`;
+    }
+  }
+
+  let bossSubline = `BOSS · ${settings.difficulty}`;
+  if (pokeMode && statState.target.pokemonTypes?.length) {
+    const def = getDefenseProfile(statState.target.pokemonTypes);
+    const weaks = [...def.weak4x, ...def.weak2x].slice(0, 4);
+    bossSubline = weaks.length
+      ? `WEAK: ${weaks.map((t) => POKE_TYPE_META[t].icon + POKE_TYPE_META[t].short).join(" ")}`
+      : `BOSS · BST ${statState.target.pokemonStats?.bst ?? ""}`;
+  }
 
   const centerAction = statState.complete
     ? `<div class="outcome-banner">
@@ -671,7 +868,7 @@ function renderStatMode(): void {
               )
               .join("")}
           </div>
-          <div class="action-ribbon compact-ribbon">TAP A STAT SLOT BELOW!</div>
+          ${ribbonHTML}
           <div class="dock-btn-pair">
             <button type="button" id="statRerollBtn" class="comic-btn-sm primary" ${statState.rerollsLeft <= 0 || statState.spinning || statState.tallying ? "disabled" : ""}>
               🎲 REROLL (${statState.rerollsLeft})
@@ -684,20 +881,20 @@ function renderStatMode(): void {
       </div>`;
 
   stageMount.innerHTML = `
-    <section class="stat-game-v4" aria-label="7-Stat Roll">
+    <section class="stat-game-v4" aria-label="${pokeMode ? "6-Stat Pokémon Boss Raid" : "7-Stat Roll"}">
       <div class="stat-top-bar">
         <div class="boss-compact">
           ${heroCardHTML(statState.target, {
             size: "md",
             topRightPill: `⚡ ${statState.targetThreat}`,
-            subline: `BOSS · ${settings.difficulty}`,
+            subline: bossSubline,
           })}
         </div>
         <div class="stat-center-dock">${centerAction}</div>
         <div class="score-compact">
           <div class="score-tile">
             <span class="score-big">${statState.targetThreat}</span>
-            <span class="score-ribbon threat">THREAT</span>
+            <span class="score-ribbon threat">${pokeMode ? "RAID GOAL" : "THREAT"}</span>
           </div>
           <div class="score-tile">
             <span class="score-big">${statState.displayedScore}</span>
@@ -707,7 +904,7 @@ function renderStatMode(): void {
       </div>
 
       <div class="stat-board-v4">
-        <div class="stat-row row-4">${renderSlotRow(1)}</div>
+        <div class="stat-row ${pokeMode ? "row-3" : "row-4"}">${renderSlotRow(1)}</div>
         <div class="stat-row row-3">${renderSlotRow(2)}</div>
       </div>
     </section>
@@ -715,6 +912,9 @@ function renderStatMode(): void {
 
   stageMount.querySelectorAll<HTMLButtonElement>("[data-stat-slot]").forEach((btn) =>
     btn.addEventListener("click", () => lockStatSlot(btn.dataset.statSlot as StatKey))
+  );
+  stageMount.querySelectorAll<HTMLButtonElement>("[data-poke-slot]").forEach((btn) =>
+    btn.addEventListener("click", () => lockPokeStatSlot(btn.dataset.pokeSlot as PokeStatKey))
   );
   stageMount.querySelectorAll<HTMLButtonElement>("[data-stat-diff]").forEach((btn) =>
     btn.addEventListener("click", () => {
@@ -739,8 +939,9 @@ function renderStatMode(): void {
   });
   document.getElementById("statShareBtn")?.addEventListener("click", () => {
     const prefix = settings.dailyMode ? `Daily #${getDailyIssueNumber()} ` : "";
+    const modeLabel = pokeMode ? "6-Stat Pokémon Raid" : "7-Stat Roll";
     void shareScore(
-      `HERO ROLL ${prefix}⚡ 7-Stat Roll (${settings.difficulty}): ${won ? "VICTORY 🏆" : "DEFEAT 💀"} ${statState.displayedScore} vs ${statState.target.name} (${statState.targetThreat})`
+      `HERO ROLL ${prefix}⚡ ${modeLabel} (${settings.difficulty}): ${won ? "VICTORY 🏆" : "DEFEAT 💀"} ${statState.displayedScore} vs ${statState.target.name} (${statState.targetThreat})`
     );
   });
 }
@@ -752,9 +953,13 @@ interface KPPairResult {
   round: number;
   killer: Character;
   protector: Character;
-  stat: StatKey;
+  statLabel: string;
   killScore: number;
   protScore: number;
+  killEff: string;
+  killTone: string;
+  protEff: string;
+  protTone: string;
   protectedWon: boolean;
 }
 
@@ -818,11 +1023,7 @@ function startKPRouletteLoop(): void {
       img.classList.toggle("is-pokemon", rnd.universe === "POKEMON");
     }
     if (nameEl) nameEl.textContent = rnd.name;
-    if (uniEl) {
-      const m = UNIVERSE_META[rnd.universe];
-      uniEl.textContent = m.label;
-      uniEl.setAttribute("style", `--uni-bg:${m.bg};--uni-fg:${m.color}`);
-    }
+    updateUniBadgeEl(uniEl, rnd);
   }, 95);
 }
 
@@ -842,25 +1043,84 @@ function pickUniqueKPChar(): Character {
 }
 
 function computeKPPairs(): KPPairResult[] {
+  const pokeMode = isPokemonOnly(settings.selectedUniverses);
   const statPool: StatKey[] = ["COMBAT", "POWER", "STRENGTH", "SPEED", "MAGIC"];
+  const pokePool: PokeStatKey[] = ["atk", "spa", "def", "spd", "spe"];
+  const pokeLabels = ["ATK", "SP.A", "DEF", "SP.D", "SPD"];
+
   return [0, 1, 2, 3, 4].map((i) => {
     const killer = kpState.slots[i]!;
     const protector = kpState.slots[i + 5]!;
-    const stat = statPool[i];
-    const killScore = Math.round(killer.overall * 0.65 + killer.stats[stat] * 1.9);
-    const protScore = Math.round(protector.overall * 0.65 + protector.stats[stat] * 1.9);
-    return { round: i + 1, killer, protector, stat, killScore, protScore, protectedWon: protScore >= killScore };
+    const killMatch = getPokemonMatchup(killer, protector);
+    const protMatch = getPokemonMatchup(protector, killer);
+
+    let killScore: number;
+    let protScore: number;
+    let statLabel: string;
+
+    if (pokeMode && killer.pokemonStats && protector.pokemonStats) {
+      const pk = pokePool[i];
+      statLabel = pokeLabels[i];
+      killScore = Math.round((killer.pokemonStats.bst * 0.22 + killer.pokemonStats[pk] * 1.45) * killMatch.factor);
+      protScore = Math.round((protector.pokemonStats.bst * 0.22 + protector.pokemonStats[pk] * 1.45) * protMatch.factor);
+    } else {
+      const stat = statPool[i];
+      statLabel = stat.slice(0, 3);
+      killScore = Math.round((killer.overall * 0.65 + killer.stats[stat] * 1.9) * killMatch.factor);
+      protScore = Math.round((protector.overall * 0.65 + protector.stats[stat] * 1.9) * protMatch.factor);
+    }
+
+    return {
+      round: i + 1,
+      killer,
+      protector,
+      statLabel,
+      killScore,
+      protScore,
+      killEff: killMatch.short,
+      killTone: killMatch.tone,
+      protEff: protMatch.short,
+      protTone: protMatch.tone,
+      protectedWon: protScore >= killScore,
+    };
   });
 }
 
-function computeKPTotalScore(): { killTotal: number; protTotal: number; killMVP: Character; protMVP: Character; survived: boolean } {
+function computeKPTotalScore(): {
+  killTotal: number;
+  protTotal: number;
+  killMVP: Character;
+  protMVP: Character;
+  survived: boolean;
+  isPoke: boolean;
+  typeNote: string;
+} {
   const killers = kpState.slots.slice(0, 5).filter((c): c is Character => Boolean(c));
   const protectors = kpState.slots.slice(5, 10).filter((c): c is Character => Boolean(c));
+  const isPoke = isPokemonOnly(settings.selectedUniverses);
+
+  if (isPoke) {
+    let killEffSum = 0;
+    let protEffSum = 0;
+    killers.forEach((k) => {
+      const avg = protectors.reduce((acc, p) => acc + getPokemonMatchup(k, p).factor, 0) / Math.max(1, protectors.length);
+      killEffSum += Math.round((k.pokemonStats?.bst ?? 450) * avg);
+    });
+    protectors.forEach((p) => {
+      const avg = killers.reduce((acc, k) => acc + getPokemonMatchup(p, k).factor, 0) / Math.max(1, killers.length);
+      protEffSum += Math.round((p.pokemonStats?.bst ?? 450) * avg);
+    });
+    const killMVP = [...killers].sort((a, b) => (b.pokemonStats?.bst ?? 0) - (a.pokemonStats?.bst ?? 0))[0] ?? ROSTER[0];
+    const protMVP = [...protectors].sort((a, b) => (b.pokemonStats?.bst ?? 0) - (a.pokemonStats?.bst ?? 0))[0] ?? ROSTER[0];
+    const typeNote = "BST × 18×18 Type Matchups";
+    return { killTotal: killEffSum, protTotal: protEffSum, killMVP, protMVP, survived: protEffSum >= killEffSum, isPoke, typeNote };
+  }
+
   const killTotal = killers.reduce((s, c) => s + c.overall, 0);
   const protTotal = protectors.reduce((s, c) => s + c.overall, 0);
   const killMVP = [...killers].sort((a, b) => b.overall - a.overall)[0] ?? ROSTER[0];
   const protMVP = [...protectors].sort((a, b) => b.overall - a.overall)[0] ?? ROSTER[0];
-  return { killTotal, protTotal, killMVP, protMVP, survived: protTotal >= killTotal };
+  return { killTotal, protTotal, killMVP, protMVP, survived: protTotal >= killTotal, isPoke: false, typeNote: "" };
 }
 
 function finishKPByMode(): void {
@@ -900,12 +1160,15 @@ function finishKPByMode(): void {
     kpState.clashPairs.push(pair);
     sound.lock(pair.protectedWon);
     fx.shake(!pair.protectedWon);
+    const effSub = pair.protectedWon
+      ? pair.protEff ? `${pair.protEff} ${pair.protector.name} vs ${pair.killer.name}` : `${pair.protector.name} vs ${pair.killer.name}`
+      : pair.killEff ? `${pair.killEff} ${pair.killer.name} vs ${pair.protector.name}` : `${pair.protector.name} vs ${pair.killer.name}`;
     fx.popWord(
       window.innerWidth * 0.5,
       window.innerHeight * 0.36,
       pair.protectedWon ? `🛡️ PAIR ${i + 1}: SAVED!` : `💀 PAIR ${i + 1}: KO!`,
       pair.protectedWon ? "#38bdf8" : "#ef4444",
-      `${pair.protector.name} vs ${pair.killer.name}`
+      effSub
     );
     render();
 
@@ -1025,7 +1288,7 @@ function renderKPMode(): void {
   let rightHTML = "";
   if (kpState.clashing || kpState.complete) {
     if (settings.kpVerdictMode === "total" && kpState.complete) {
-      const { killTotal, protTotal, killMVP, protMVP, survived } = computeKPTotalScore();
+      const { killTotal, protTotal, killMVP, protMVP, survived, isPoke, typeNote } = computeKPTotalScore();
       const total = Math.max(1, killTotal + protTotal);
       const killPct = Math.round((killTotal / total) * 100);
       const protPct = 100 - killPct;
@@ -1034,6 +1297,7 @@ function renderKPMode(): void {
         ${verdictToggleHTML}
         <div class="kp-verdict-box">
           <div class="outcome-word ${survived ? "" : "defeat"}">${survived ? "🛡️ YOU SURVIVED!" : "💀 ELIMINATED!"}</div>
+          ${typeNote ? `<div class="outcome-sub">${typeNote}</div>` : ""}
           <div class="kp-clash-meter">
             <div class="kp-bar-nums">
               <span style="color:#fca5a5">💀 KILLERS: ${killTotal}</span>
@@ -1047,11 +1311,11 @@ function renderKPMode(): void {
           <div class="kp-mvp-row">
             <div class="kp-mvp-pill">
               <small>💀 TOP KILLER MVP</small>
-              <strong>${escapeHTML(killMVP.name)} (${killMVP.overall})</strong>
+              <strong>${escapeHTML(killMVP.name)} (${isPoke && killMVP.pokemonStats ? `BST ${killMVP.pokemonStats.bst}` : killMVP.overall})</strong>
             </div>
             <div class="kp-mvp-pill">
               <small>🛡️ TOP PROTECTOR MVP</small>
-              <strong>${escapeHTML(protMVP.name)} (${protMVP.overall})</strong>
+              <strong>${escapeHTML(protMVP.name)} (${isPoke && protMVP.pokemonStats ? `BST ${protMVP.pokemonStats.bst}` : protMVP.overall})</strong>
             </div>
           </div>
           <div class="extra-btn-row">
@@ -1081,15 +1345,17 @@ function renderKPMode(): void {
                 return `
                   <div class="kp-pair-row ${p.protectedWon ? "prot-win" : "kill-win"}">
                     <div class="kp-pair-side">
-                      <div class="kp-pair-img">${portraitImgHTML(p.killer)}</div>
+                      <div class="kp-pair-img${p.killer.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(p.killer)}</div>
                       <span class="kp-pair-name">${escapeHTML(p.killer.name)}</span>
+                      ${p.killEff ? `<span class="kp-eff-tag eff-${p.killTone}">${p.killEff}</span>` : ""}
                       <strong class="kp-pair-pts">${p.killScore}</strong>
                     </div>
                     <span class="kp-pair-badge ${p.protectedWon ? "prot" : "kill"}">${p.protectedWon ? "🛡️ SAVED" : "💀 KO!"}</span>
                     <div class="kp-pair-side right">
                       <strong class="kp-pair-pts">${p.protScore}</strong>
+                      ${p.protEff ? `<span class="kp-eff-tag eff-${p.protTone}">${p.protEff}</span>` : ""}
                       <span class="kp-pair-name">${escapeHTML(p.protector.name)}</span>
-                      <div class="kp-pair-img">${portraitImgHTML(p.protector)}</div>
+                      <div class="kp-pair-img${p.protector.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(p.protector)}</div>
                     </div>
                   </div>`;
               })
@@ -1194,8 +1460,10 @@ function renderKPMode(): void {
 // MODE 3 & MODE 4: BLIND RANK (5 OR 10) + STAT-SPECIFIC BLIND RANK (5 OR 10)
 // =========================================================================
 interface RankGameState {
+  pokeMode: boolean;
   isStatMode: boolean;
   statKey: StatKey;
+  pokeStatKey: PokeStatKey;
   size: 5 | 10;
   slots: (Character | null)[];
   deck: Character[];
@@ -1207,15 +1475,20 @@ interface RankGameState {
 }
 
 function createFreshRankState(isStatMode: boolean): RankGameState {
+  const pokeMode = isPokemonOnly(settings.selectedUniverses);
   const size = settings.rankSize;
   const statKey = settings.statRankStat;
-  const rng = getRoundRng(isStatMode ? `statrank-${statKey}-${size}` : `rank-${size}`);
+  const pokeStatKey = settings.pokeStatRankStat;
+  const saltStat = pokeMode ? pokeStatKey : statKey;
+  const rng = getRoundRng(isStatMode ? `statrank-${saltStat}-${size}` : `rank-${pokeMode ? "bst-" : ""}${size}`);
   const deck = drawDeck(settings.selectedUniverses, size + 8, settings.balancedMix, rng);
   const current = deck.pop()!;
   rollHolo(current);
   return {
+    pokeMode,
     isStatMode,
     statKey,
+    pokeStatKey,
     size,
     slots: Array(size).fill(null),
     deck,
@@ -1245,12 +1518,17 @@ function startNewRankGame(isStatMode: boolean, animate = true): void {
 }
 
 function rankValue(c: Character, st: RankGameState): number {
+  if (st.pokeMode && c.pokemonStats) {
+    return st.isStatMode ? c.pokemonStats[st.pokeStatKey] : c.pokemonStats.bst;
+  }
   return st.isStatMode ? c.stats[st.statKey] : c.overall;
 }
 
 function computeRankAccuracy(st: RankGameState): { accuracy: number; trueRankMap: Map<string, number> } {
   const chars = st.slots.filter((c): c is Character => Boolean(c));
-  const sorted = [...chars].sort((a, b) => rankValue(b, st) - rankValue(a, st) || b.overall - a.overall);
+  const sorted = [...chars].sort(
+    (a, b) => rankValue(b, st) - rankValue(a, st) || (b.pokemonStats?.bst ?? b.overall) - (a.pokemonStats?.bst ?? a.overall)
+  );
   const trueRankMap = new Map<string, number>();
   sorted.forEach((c, idx) => trueRankMap.set(c.id, idx + 1));
 
@@ -1329,6 +1607,9 @@ function renderRankMode(): void {
     : { accuracy: 0, trueRankMap: new Map<string, number>() };
 
   const statDef = STATS.find((x) => x.key === rankState.statKey)!;
+  const pokeStatDef = POKE_STATS.find((x) => x.key === rankState.pokeStatKey)!;
+  const activeStatLabel = rankState.pokeMode ? pokeStatDef.label : statDef.label;
+  const activeStatShort = rankState.pokeMode ? pokeStatDef.short : statDef.short;
   const isTen = rankState.size === 10;
   const rankLabels5 = ["GOAT (#1)", "ELITE (#2)", "SOLID (#3)", "MID (#4)", "WEAKEST (#5)"];
 
@@ -1342,16 +1623,25 @@ function renderRankMode(): void {
         const trueR = trueRankMap.get(c.id) ?? idx + 1;
         const diff = Math.abs(trueR - (idx + 1));
         const cls = diff === 0 ? "exact" : diff <= 1 ? "close" : "miss";
-        const metric = rankState.isStatMode ? `${statDef.short} ${c.stats[rankState.statKey]}` : `OVR ${c.overall}`;
+        const metric = rankState.pokeMode && c.pokemonStats
+          ? rankState.isStatMode
+            ? `${activeStatShort} ${c.pokemonStats[rankState.pokeStatKey]}`
+            : `BST ${c.pokemonStats.bst}`
+          : rankState.isStatMode
+          ? `${activeStatShort} ${c.stats[rankState.statKey]}`
+          : `OVR ${c.overall}`;
         pillHTML = `<span class="rank-verdict-pill ${cls}">#${trueR} · ${metric}</span>`;
       }
+      const subText = c.pokemonTypes?.length
+        ? c.pokemonTypes.map((t) => POKE_TYPE_META[t].label).join(" / ")
+        : c.universe;
       return `
         <button type="button" class="rank-slot-btn filled ${isTen ? "compact-10" : ""} ${slam}" data-rank-slot="${idx}" disabled>
           <span class="rank-medal ${medalCls}">#${idx + 1}</span>
           <div class="rank-thumb-wrap${c.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(c, "", "rank-thumb")}</div>
           <div class="rank-slot-info">
             <span class="rank-slot-title">${escapeHTML(c.name)}</span>
-            <span class="rank-slot-sub">${c.universe}</span>
+            <span class="rank-slot-sub">${subText}</span>
           </div>
           ${pillHTML}
         </button>`;
@@ -1367,12 +1657,19 @@ function renderRankMode(): void {
   }).join("");
 
   const statSelectorHTML = rankState.isStatMode
-    ? `<div class="statrank-pills" role="group" aria-label="Select ranking stat">
-        ${STATS.map(
-          (st) =>
-            `<button type="button" class="sr-pill" data-sr-stat="${st.key}" aria-pressed="${rankState.statKey === st.key}" style="--sr-c:${st.color}">${st.short}</button>`
-        ).join("")}
-      </div>`
+    ? rankState.pokeMode
+      ? `<div class="statrank-pills" role="group" aria-label="Select Pokémon base stat">
+          ${POKE_STATS.map(
+            (st) =>
+              `<button type="button" class="sr-pill" data-sr-poke-stat="${st.key}" aria-pressed="${rankState.pokeStatKey === st.key}" style="--sr-c:${st.color}">${st.short}</button>`
+          ).join("")}
+        </div>`
+      : `<div class="statrank-pills" role="group" aria-label="Select ranking stat">
+          ${STATS.map(
+            (st) =>
+              `<button type="button" class="sr-pill" data-sr-stat="${st.key}" aria-pressed="${rankState.statKey === st.key}" style="--sr-c:${st.color}">${st.short}</button>`
+          ).join("")}
+        </div>`
     : "";
 
   const sizeToggleHTML = `
@@ -1383,7 +1680,9 @@ function renderRankMode(): void {
     </div>`;
 
   const titleText = rankState.isStatMode
-    ? `RANK BY ${statDef.label} (1 BEST → ${rankState.size} LOWEST)`
+    ? `RANK BY ${activeStatLabel} (1 BEST → ${rankState.size} LOWEST)`
+    : rankState.pokeMode
+    ? `BLIND RANK BY BST: 1 (HIGHEST) → ${rankState.size} (LOWEST)`
     : `BLIND RANK 1 (STRONGEST) → ${rankState.size} (WEAKEST)`;
 
   let rightHTML = "";
@@ -1392,7 +1691,7 @@ function renderRankMode(): void {
     rightHTML = `
       <div class="outcome-banner">
         <div class="outcome-word ${accuracy < 50 ? "defeat" : ""}">GRADE ${grade} · ${accuracy}%</div>
-        <div class="outcome-sub">${rankState.isStatMode ? `${statDef.label} BLIND RANK ${rankState.size}` : `BLIND RANK ${rankState.size}`}</div>
+        <div class="outcome-sub">${rankState.isStatMode ? `${activeStatLabel} BLIND RANK ${rankState.size}` : `${rankState.pokeMode ? "BST " : ""}BLIND RANK ${rankState.size}`}</div>
         ${renderTwoPResultPill()}
         <div class="extra-btn-row">
           <button type="button" id="rankShareBtn" class="comic-cta secondary">📋 COPY</button>
@@ -1460,6 +1759,17 @@ function renderRankMode(): void {
       startNewRankGame(true, true);
     })
   );
+  stageMount.querySelectorAll<HTMLButtonElement>("[data-sr-poke-stat]").forEach((btn) =>
+    btn.addEventListener("click", () => {
+      const pk = btn.dataset.srPokeStat as PokeStatKey;
+      if (pk === settings.pokeStatRankStat) return;
+      settings.pokeStatRankStat = pk;
+      saveSettings(settings);
+      sound.click();
+      initTwoPForCurrentMode();
+      startNewRankGame(true, true);
+    })
+  );
   document.getElementById("rankSkipBtn")?.addEventListener("click", skipRankCard);
   document.getElementById("rankPlayAgain")?.addEventListener("click", () => {
     initTwoPForCurrentMode();
@@ -1467,7 +1777,7 @@ function renderRankMode(): void {
     startNewRankGame(rankState.isStatMode, true);
   });
   document.getElementById("rankShareBtn")?.addEventListener("click", () => {
-    const modeName = rankState.isStatMode ? `${statDef.label} Blind Rank ${rankState.size}` : `Blind Rank ${rankState.size}`;
+    const modeName = rankState.isStatMode ? `${activeStatLabel} Blind Rank ${rankState.size}` : `${rankState.pokeMode ? "BST " : ""}Blind Rank ${rankState.size}`;
     const prefix = settings.dailyMode ? `Daily #${getDailyIssueNumber()} ` : "";
     void shareScore(`HERO ROLL ${prefix}🏆 ${modeName}: ${accuracy}% Accuracy!`);
   });

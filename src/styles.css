@@ -2415,7 +2415,7 @@ html[data-holo-fx="off"] .tier-foil-glint {
 .inspect-origin { font-family: var(--font-mono); font-size: 0.74rem; font-weight: 800; color: #7dd3fc; }
 .inspect-bio { margin: 0.1rem 0 0; font-size: 0.82rem; line-height: 1.38; color: #e2e8f0; }
 .inspect-stats-list { display: flex; flex-direction: column; gap: 0.34rem; background: #090d16; border: 2px solid #1e293b; border-radius: 10px; padding: 0.6rem 0.7rem; }
-.inspect-stat-row { display: grid; grid-template-columns: 36px minmax(0, 1fr) 28px; align-items: center; gap: 0.45rem; }
+.inspect-stat-row { display: grid; grid-template-columns: 40px minmax(0, 1fr) 34px; align-items: center; gap: 0.45rem; }
 .isr-lbl { font-family: var(--font-mono); font-size: 0.72rem; font-weight: 900; }
 .isr-track { inline-size: 100%; block-size: 9px; background: #1e293b; border-radius: 999px; overflow: hidden; border: 1.5px solid #09090b; }
 .isr-fill { block-size: 100%; border-radius: 999px; }
@@ -2424,6 +2424,149 @@ html[data-holo-fx="off"] .tier-foil-glint {
 .inspect-blind-lock { background: #0f172a; border: 2px dashed var(--yellow); border-radius: 10px; padding: 0.7rem; text-align: center; display: flex; flex-direction: column; gap: 0.2rem; }
 .inspect-blind-lock span { font-family: var(--font-comic); font-size: 0.95rem; color: var(--yellow); letter-spacing: 0.04em; }
 .inspect-blind-lock small { font-size: 0.74rem; color: #cbd5e1; }
+
+/* =========================================================
+   POKÉMON TYPES & 18x18 TYPE EFFECTIVENESS BADGES
+   (Zero layout bloat — overlays cleanly on existing 23f46d1 cards)
+========================================================= */
+.uni-badge-poke-stack {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-start: 4px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-inline-size: calc(100% - 8px);
+  flex-wrap: nowrap;
+}
+.poke-type-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.14rem;
+  background: var(--pt-bg, #64748b);
+  color: var(--pt-fg, #fff);
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  padding: 0.04rem 0.34rem;
+  font-family: var(--font-comic);
+  font-size: 0.68rem;
+  letter-spacing: 0.05em;
+  line-height: 1.1;
+  box-shadow: 1.5px 1.5px 0 var(--ink);
+  white-space: nowrap;
+}
+.poke-type-pill.compact {
+  padding: 0.02rem 0.24rem;
+  font-size: 0.58rem;
+  letter-spacing: 0.04em;
+}
+
+/* Effectiveness tags on filled raid slots, Kill/Protect clash rows, & $15 Dream Team clashes */
+.slot-eff-tag {
+  position: absolute;
+  inset-block-start: 3px;
+  inset-inline-start: 3px;
+  z-index: 4;
+  padding: 0.03rem 0.26rem;
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  font-family: var(--font-comic);
+  font-size: 0.62rem;
+  letter-spacing: 0.04em;
+  line-height: 1.05;
+  box-shadow: 1.5px 1.5px 0 var(--ink);
+}
+.kp-eff-tag {
+  flex: none;
+  padding: 0.04rem 0.26rem;
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  font-family: var(--font-comic);
+  font-size: 0.64rem;
+  letter-spacing: 0.03em;
+  line-height: 1.05;
+  white-space: nowrap;
+}
+.eff-ultra { background: #facc15; color: #09090b; }
+.eff-super { background: #4ade80; color: #09090b; }
+.eff-resist { background: #fb923c; color: #09090b; }
+.eff-immune { background: #ef4444; color: #ffffff; }
+
+/* Live Matchup Ribbon in 6-Stat Pokémon Boss Raid */
+.poke-match-ribbon.eff-ultra { background: #facc15; color: #09090b; }
+.poke-match-ribbon.eff-super { background: #4ade80; color: #09090b; }
+.poke-match-ribbon.eff-resist { background: #fb923c; color: #09090b; }
+.poke-match-ribbon.eff-immune { background: #ef4444; color: #ffffff; }
+
+/* Compact Pokémon type pills on $15 Dream Team draft tiles */
+.bopt-types {
+  position: absolute;
+  inset-block-end: 3px;
+  inset-inline-start: 3px;
+  z-index: 3;
+  display: inline-flex;
+  gap: 2px;
+  pointer-events: none;
+}
+.bopt-types .poke-type-pill.compact {
+  font-size: 0.52rem;
+  padding: 0.01rem 0.2rem;
+}
+
+/* Pokémon Weaknesses & BST row inside Tap-to-Expand Card Inspector */
+.inspect-type-box {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  background: #0f172a;
+  border: 2px solid #1e293b;
+  border-radius: 10px;
+  padding: 0.5rem 0.65rem;
+}
+.inspect-type-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+.itr-lbl {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 900;
+  color: #94a3b8;
+  min-inline-size: 56px;
+}
+.itr-pills {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  flex-wrap: wrap;
+}
+.itr-none {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: #64748b;
+}
+.inspect-bst-line {
+  margin-block-start: 0.2rem;
+  padding-block-start: 0.35rem;
+  border-top: 1.5px dashed #334155;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  font-weight: 800;
+  color: #94a3b8;
+}
+.inspect-bst-line strong {
+  font-family: var(--font-comic);
+  font-size: 1.05rem;
+  color: var(--yellow);
+  letter-spacing: 0.04em;
+}
+.dex-card[data-inspect-card] { cursor: pointer; }
 
 @media (prefers-reduced-motion: reduce) {
   .hcard, .hcard-footer, .tier-sweep, .tier-sunburst, .tier-spark { animation: none !important; }

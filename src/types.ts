@@ -48,6 +48,59 @@ export const STATS: StatDef[] = [
   { key: "POWER", label: "POWER", short: "PWR", row: 2, color: "#f43f5e" },
 ];
 
+export type PokemonType =
+  | "normal"
+  | "fire"
+  | "water"
+  | "electric"
+  | "grass"
+  | "ice"
+  | "fighting"
+  | "poison"
+  | "ground"
+  | "flying"
+  | "psychic"
+  | "bug"
+  | "rock"
+  | "ghost"
+  | "dragon"
+  | "dark"
+  | "steel"
+  | "fairy";
+
+export type PokeStatKey = "hp" | "atk" | "def" | "spa" | "spd" | "spe";
+
+export interface PokemonBaseStats {
+  hp: number;
+  atk: number;
+  def: number;
+  spa: number;
+  spd: number;
+  spe: number;
+  bst: number;
+}
+
+export interface PokeStatDef {
+  key: PokeStatKey;
+  label: string;
+  short: string;
+  row: 1 | 2;
+  color: string;
+}
+
+export const POKE_STATS: PokeStatDef[] = [
+  { key: "hp", label: "HP", short: "HP", row: 1, color: "#ef4444" },
+  { key: "atk", label: "ATTACK", short: "ATK", row: 1, color: "#f97316" },
+  { key: "def", label: "DEFENSE", short: "DEF", row: 1, color: "#facc15" },
+  { key: "spa", label: "SP. ATK", short: "SP.A", row: 2, color: "#38bdf8" },
+  { key: "spd", label: "SP. DEF", short: "SP.D", row: 2, color: "#4ade80" },
+  { key: "spe", label: "SPEED", short: "SPD", row: 2, color: "#ec4899" },
+];
+
+export function isPokemonOnly(selected: readonly Universe[]): boolean {
+  return selected.length === 1 && selected[0] === "POKEMON";
+}
+
 export type Alignment = "HERO" | "VILLAIN" | "ANTI-HERO";
 
 export interface Character {
@@ -61,6 +114,8 @@ export interface Character {
   threatLevel: number;
   overall: number;
   stats: Record<StatKey, number>;
+  pokemonTypes?: PokemonType[];
+  pokemonStats?: PokemonBaseStats;
 }
 
 export type GameMode =
@@ -82,9 +137,9 @@ export interface ModeMeta {
 }
 
 export const GAME_MODES: ModeMeta[] = [
-  { id: "stat", icon: "⚡", label: "7-STAT ROLL", short: "7-STAT", desc: "Beat a boss's threat across 7 stats" },
+  { id: "stat", icon: "⚡", label: "7-STAT ROLL", short: "7-STAT", desc: "Beat a boss's threat across 7 stats (6 Base Stats + Types for Pokémon)" },
   { id: "kp", icon: "🛡️", label: "KILL / PROTECT", short: "KILL/PROT", desc: "5v5 Knockout Clash or Total Score verdict" },
-  { id: "rank", icon: "🏆", label: "BLIND RANK", short: "BLIND RANK", desc: "Blind rank 5 or 10 cards by Overall" },
+  { id: "rank", icon: "🏆", label: "BLIND RANK", short: "BLIND RANK", desc: "Blind rank 5 or 10 cards by Overall / BST" },
   { id: "statrank", icon: "🎯", label: "STAT BLIND RANK", short: "STAT RANK", desc: "Blind rank 5 or 10 cards by 1 stat", badge: "NEW" },
   { id: "budget", icon: "💰", label: "$15 DREAM TEAM", short: "$15 TEAM", desc: "Fill all 5 roles on $15 ($5/$3/$1) vs Rival Squad", badge: "NEW" },
   { id: "crew", icon: "🚨", label: "SURVIVAL CREW", short: "CREW", desc: "6 viral roles — survive or get wiped", badge: "NEW" },
@@ -101,6 +156,7 @@ export interface AppSettings {
   kpVerdictMode: KPVerdictMode;
   rankSize: 5 | 10;
   statRankStat: StatKey;
+  pokeStatRankStat: PokeStatKey;
   dailyMode: boolean;
   twoPlayerMode: boolean;
   holoEnabled: boolean;

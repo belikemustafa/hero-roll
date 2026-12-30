@@ -1,4 +1,4 @@
-import { ALL_UNIVERSES, type AppSettings, type Difficulty, type KPVerdictMode, type StatKey, type Universe } from "./types";
+import { ALL_UNIVERSES, type AppSettings, type Difficulty, type KPVerdictMode, type PokeStatKey, type StatKey, type Universe } from "./types";
 
 const SETTINGS_KEY = "heroroll_settings_v5";
 const STATS_KEY = "heroroll_records_v5";
@@ -16,6 +16,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   kpVerdictMode: "knockout",
   rankSize: 5,
   statRankStat: "STRENGTH",
+  pokeStatRankStat: "atk",
   dailyMode: false,
   twoPlayerMode: false,
   holoEnabled: true,
@@ -28,6 +29,7 @@ const VALID_DIFFS = new Set<string>(["NORMAL", "HARD", "NIGHTMARE"]);
 const VALID_STATS = new Set<string>([
   "STRENGTH", "SPEED", "MAGIC", "COMBAT", "TECH", "INTELLIGENCE", "POWER",
 ]);
+const VALID_POKE_STATS = new Set<string>(["hp", "atk", "def", "spa", "spd", "spe"]);
 
 export function loadSettings(): AppSettings {
   try {
@@ -48,6 +50,9 @@ export function loadSettings(): AppSettings {
       statRankStat: typeof parsed.statRankStat === "string" && VALID_STATS.has(parsed.statRankStat)
         ? (parsed.statRankStat as StatKey)
         : "STRENGTH",
+      pokeStatRankStat: typeof parsed.pokeStatRankStat === "string" && VALID_POKE_STATS.has(parsed.pokeStatRankStat)
+        ? (parsed.pokeStatRankStat as PokeStatKey)
+        : "atk",
       dailyMode: Boolean(parsed.dailyMode),
       twoPlayerMode: Boolean(parsed.twoPlayerMode),
       holoEnabled: typeof parsed.holoEnabled === "boolean" ? parsed.holoEnabled : true,

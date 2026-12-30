@@ -1,4 +1,5 @@
-import { UNIVERSE_META, type Character } from "./types";
+import { getDefenseProfile, POKE_TYPE_META, typeBadgesHTML } from "./pokemonTypes";
+import { POKE_STATS, UNIVERSE_META, type Character } from "./types";
 
 export type CardTier = "common" | "rare" | "epic" | "legendary" | "mythic";
 
@@ -36,10 +37,28 @@ export function portraitImgHTML(c: Character, idAttr = "", cls = ""): string {
   return `<img${idPart}${clsPart} src="${c.portrait}" alt="${escapeHTML(c.name)}" loading="eager" decoding="async"${fallback} />`;
 }
 
-export function uniBadgeHTML(c: Character, idAttr = ""): string {
-  const meta = UNIVERSE_META[c.universe];
+export function uniBadgeHTML(c: Character, idAttr = "", hidePokeTypes = false): string {
   const idPart = idAttr ? ` id="${idAttr}"` : "";
+  if (c.universe === "POKEMON" && c.pokemonTypes?.length && !hidePokeTypes) {
+    return `<span${idPart} class="uni-badge-poke-stack">${typeBadgesHTML(c.pokemonTypes, true)}</span>`;
+  }
+  const meta = UNIVERSE_META[c.universe];
   return `<span${idPart} class="uni-badge uni-${c.universe.toLowerCase()}" style="--uni-bg:${meta.bg};--uni-fg:${meta.color}">${meta.label}</span>`;
+}
+
+/** Updates a live spinning card's universe/type badge element in-place. */
+export function updateUniBadgeEl(el: HTMLElement | null, c: Character, hidePokeTypes = false): void {
+  if (!el) return;
+  if (c.universe === "POKEMON" && c.pokemonTypes?.length && !hidePokeTypes) {
+    el.className = "uni-badge-poke-stack";
+    el.removeAttribute("style");
+    el.innerHTML = typeBadgesHTML(c.pokemonTypes, true);
+  } else {
+    const meta = UNIVERSE_META[c.universe];
+    el.className = `uni-badge uni-${c.universe.toLowerCase()}`;
+    el.setAttribute("style", `--uni-bg:${meta.bg};--uni-fg:${meta.color}`);
+    el.textContent = meta.label;
+  }
 }
 
 function mythicSparksHTML(): string {
@@ -70,6 +89,7 @@ export function heroCardHTML(
     subline?: string;
     hideTierTag?: boolean;
     neutral?: boolean;
+    hidePokeTypes?: boolean;
   } = {}
 ): string {
   const size = opts.size ?? "lg";
@@ -100,7 +120,7 @@ export function heroCardHTML(
           ${showSweep ? `<div class="tier-sweep" aria-hidden="true"></div>` : ""}
           ${showSparks ? mythicSparksHTML() : ""}
           ${showTilt ? `<div class="tier-foil-glint" aria-hidden="true"></div>` : ""}
-          ${uniBadgeHTML(c, opts.uniId ?? "")}
+          ${uniBadgeHTML(c, opts.uniId ?? "", Boolean(opts.hidePokeTypes))}
           ${tierTag}
           ${opts.topRightPill ? `<span class="hcard-pill">${opts.topRightPill}</span>` : ""}
         </div>
@@ -181,6 +201,17 @@ const STAT_META_LIST: Array<{ key: keyof Character["stats"]; short: string; labe
 ];
 
 function buildCardSummary(c: Character, blind: boolean): string {
+  if (c.universe === "POKEMON" && c.pokemonStats && c.pokemonTypes?.length) {
+    const typeStr = c.pokemonTypes.map((t) => POKE_TYPE_META[t].label).join(" / ");
+    if (blind) {
+      return `${typeStr}-type Pokémon. Exact base stats & rarity tier stay hidden while Hide Tiers is ON in Blind Mode.`;
+    }
+    const ranked = [...POKE_STATS].sort((a, b) => c.pokemonStats![b.key] - c.pokemonStats![a.key]);
+    const top1 = ranked[0];
+    const top2 = ranked[1];
+    const tier = getCardTier(c.overall);
+    return `${typeStr}-type Pokémon (${tier.label} · BST ${c.pokemonStats.bst}). Top base stats: ${top1.label} (${c.pokemonStats[top1.key]}) & ${top2.label} (${c.pokemonStats[top2.key]}).`;
+  }
   const origin = UNIVERSE_DESC[c.universe] ?? c.universe;
   const alignLabel = c.alignment === "ANTI-HERO" ? "Anti-Hero" : c.alignment === "VILLAIN" ? "Villain" : "Hero";
   if (blind) {
@@ -215,12 +246,52 @@ export function openCardInspector(c: Character, blind = false): void {
   const tier = getCardTier(c.overall);
   const tierCls = blind ? "tier-neutral" : `tier-${tier.id}`;
   const alignCls = c.alignment.toLowerCase().replace(/[^a-z]/g, "");
+  const isPoke = c.universe === "POKEMON" && Boolean(c.pokemonStats && c.pokemonTypes?.length);
   const pokeClass = c.universe === "POKEMON" ? " poke-bg" : "";
+
+  let pokeMatchupHTML = "";
+  if (isPoke && c.pokemonTypes) {
+    const def = getDefenseProfile(c.pokemonTypes);
+    const weakList = [
+      ...def.weak4x.map((t) => `<span class="poke-type-pill compact" style="--pt-bg:${POKE_TYPE_META[t].bg};--pt-fg:${POKE_TYPE_META[t].fg}">${POKE_TYPE_META[t].short} 4×</span>`),
+      ...def.weak2x.map((t) => `<span class="poke-type-pill compact" style="--pt-bg:${POKE_TYPE_META[t].bg};--pt-fg:${POKE_TYPE_META[t].fg}">${POKE_TYPE_META[t].short} 2×</span>`),
+    ];
+    const immList = def.immune.map((t) => `<span class="poke-type-pill compact" style="--pt-bg:${POKE_TYPE_META[t].bg};--pt-fg:${POKE_TYPE_META[t].fg}">${POKE_TYPE_META[t].short} 0×</span>`);
+    pokeMatchupHTML = `
+      <div class="inspect-type-box">
+        <div class="inspect-type-row">
+          <span class="itr-lbl">WEAK TO:</span>
+          <div class="itr-pills">${weakList.length ? weakList.join("") : `<span class="itr-none">None</span>`}</div>
+        </div>
+        ${
+          immList.length
+            ? `<div class="inspect-type-row">
+                 <span class="itr-lbl">IMMUNE:</span>
+                 <div class="itr-pills">${immList.join("")}</div>
+               </div>`
+            : ""
+        }
+      </div>`;
+  }
 
   const statsHTML = blind
     ? `<div class="inspect-blind-lock">
          <span>🙈 STATS &amp; RARITY HIDDEN IN BLIND MODE</span>
          <small>Turn off Hide Tiers to reveal ratings while picking.</small>
+       </div>`
+    : isPoke && c.pokemonStats
+    ? `<div class="inspect-stats-list">
+         ${POKE_STATS.map((st) => {
+           const val = c.pokemonStats![st.key];
+           const pct = Math.min(100, Math.round((val / 180) * 100));
+           return `
+             <div class="inspect-stat-row">
+               <span class="isr-lbl" style="color:${st.color}">${st.short}</span>
+               <div class="isr-track"><div class="isr-fill" style="inline-size:${pct}%;background:${st.color}"></div></div>
+               <strong class="isr-val ${val >= 120 ? "crit" : ""}">${val}</strong>
+             </div>`;
+         }).join("")}
+         <div class="inspect-bst-line"><span>BASE STAT TOTAL (BST)</span><strong>${c.pokemonStats.bst}</strong></div>
        </div>`
     : `<div class="inspect-stats-list">
          ${STAT_META_LIST.map((st) => {
@@ -239,8 +310,8 @@ export function openCardInspector(c: Character, blind = false): void {
     <div class="modal-head">
       <div class="inspect-head-badges">
         <span class="uni-badge inline-uni" style="--uni-bg:${meta.bg};--uni-fg:${meta.color}">${meta.icon} ${meta.label}</span>
-        <span class="inspect-align-pill align-${alignCls}">${c.alignment}</span>
-        ${!blind ? `<span class="dex-tier-pill tier-pill-${tier.id}">${tier.shortTag || tier.label} · OVR ${c.overall}</span>` : ""}
+        ${isPoke && c.pokemonTypes ? typeBadgesHTML(c.pokemonTypes, false) : `<span class="inspect-align-pill align-${alignCls}">${c.alignment}</span>`}
+        ${!blind ? `<span class="dex-tier-pill tier-pill-${tier.id}">${tier.shortTag || tier.label} · ${isPoke && c.pokemonStats ? `BST ${c.pokemonStats.bst}` : `OVR ${c.overall}`}</span>` : ""}
       </div>
       <button type="button" class="modal-close-btn" id="closeInspectBtn" aria-label="Close card details">✕</button>
     </div>
@@ -257,6 +328,7 @@ export function openCardInspector(c: Character, blind = false): void {
           <p class="inspect-bio">${escapeHTML(buildCardSummary(c, blind))}</p>
         </div>
       </div>
+      ${pokeMatchupHTML}
       ${statsHTML}
     </div>
   `;

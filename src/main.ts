@@ -820,14 +820,14 @@ function renderStatMode(): void {
   };
 
   let ribbonHTML = `<div class="action-ribbon compact-ribbon">TAP A STAT SLOT BELOW!</div>`;
-  if (pokeMode && !statState.complete) {
-    const m = getPokemonMatchup(statState.current, statState.target);
+  const curMatchup = pokeMode ? getPokemonMatchup(statState.current, statState.target) : null;
+  if (pokeMode && !statState.complete && curMatchup) {
     if (statState.spinning) {
-      ribbonHTML = `<div class="action-ribbon compact-ribbon">ROLLING POKÉMON...</div>`;
-    } else if (m.tone !== "neutral") {
-      ribbonHTML = `<div class="action-ribbon compact-ribbon poke-match-ribbon eff-${m.tone}">${m.label} VS ${escapeHTML(statState.target.name)}!</div>`;
+      ribbonHTML = `<div class="action-ribbon compact-ribbon poke-match-ribbon">ROLLING POKÉMON...</div>`;
+    } else if (curMatchup.tone !== "neutral") {
+      ribbonHTML = `<div class="action-ribbon compact-ribbon poke-match-ribbon eff-${curMatchup.tone}">${curMatchup.label} VS ${escapeHTML(statState.target.name)}!</div>`;
     } else {
-      ribbonHTML = `<div class="action-ribbon compact-ribbon">1× NEUTRAL VS ${escapeHTML(statState.target.name)} · PICK A STAT!</div>`;
+      ribbonHTML = `<div class="action-ribbon compact-ribbon poke-match-ribbon">1× NEUTRAL VS ${escapeHTML(statState.target.name)}</div>`;
     }
   }
 
@@ -859,6 +859,7 @@ function renderStatMode(): void {
           imgId: "stat-draw-img",
           nameId: "stat-draw-name",
           uniId: "stat-draw-uni",
+          topRightPill: pokeMode && !statState.spinning && curMatchup ? (curMatchup.short || "1×") : undefined,
         })}
         <div class="draw-dock-controls">
           <div class="diff-mini-bar" role="group" aria-label="Difficulty">

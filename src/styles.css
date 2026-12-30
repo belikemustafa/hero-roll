@@ -2568,6 +2568,22 @@ html[data-holo-fx="off"] .tier-foil-glint {
 }
 .dex-card[data-inspect-card] { cursor: pointer; }
 
+@container stage (inline-size < 720px) {
+  .draw-dock-controls .compact-ribbon.poke-match-ribbon {
+    display: block;
+    font-size: 0.72rem;
+    padding: 0.14rem 0.42rem;
+    line-height: 1.15;
+    text-align: center;
+  }
+}
+
+@media (max-width: 520px) {
+  .site-logo { font-size: 1.12rem; }
+  .cat-picker-btn { font-size: 0.74rem; padding: 0.12rem 0.36rem; }
+  .header-right { gap: 0.24rem; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .hcard, .hcard-footer, .tier-sweep, .tier-sunburst, .tier-spark { animation: none !important; }
 }

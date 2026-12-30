@@ -18,6 +18,15 @@
   --font-comic: "Bangers", Impact, "Arial Black", sans-serif;
   --font-ui: "Space Grotesk", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --ease-comic-snap: cubic-bezier(0.22, 1.38, 0.36, 1);
+  --ease-comic-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-press: cubic-bezier(0.4, 0, 0.2, 1);
+  --dur-press: 85ms;
+  --dur-release: 170ms;
+  --dur-card-reveal: 320ms;
+  --dur-slot-slam: 340ms;
+  --stagger-stat: 38ms;
+  --stagger-kp: 30ms;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -2584,6 +2593,449 @@ html[data-holo-fx="off"] .tier-foil-glint {
   .header-right { gap: 0.24rem; }
 }
 
+/* =========================================================
+   CSP-SAFE THEME CLASSES (ZERO INLINE STYLE ATTRIBUTES)
+========================================================= */
+.uni-marvel { --uni-bg: #dc2626; --uni-fg: #ffffff; --u-bg: #dc2626; --u-fg: #ffffff; --cat-bg: #dc2626; --cat-fg: #ffffff; --chip-bg: #dc2626; --chip-fg: #ffffff; }
+.uni-dc { --uni-bg: #2563eb; --uni-fg: #ffffff; --u-bg: #2563eb; --u-fg: #ffffff; --cat-bg: #2563eb; --cat-fg: #ffffff; --chip-bg: #2563eb; --chip-fg: #ffffff; }
+.uni-anime { --uni-bg: #9333ea; --uni-fg: #ffffff; --u-bg: #9333ea; --u-fg: #ffffff; --cat-bg: #9333ea; --cat-fg: #ffffff; --chip-bg: #9333ea; --chip-fg: #ffffff; }
+.uni-movies { --uni-bg: #f59e0b; --uni-fg: #09090b; --u-bg: #f59e0b; --u-fg: #09090b; --cat-bg: #f59e0b; --cat-fg: #09090b; --chip-bg: #f59e0b; --chip-fg: #09090b; }
+.uni-wwe { --uni-bg: #e11d48; --uni-fg: #ffffff; --u-bg: #e11d48; --u-fg: #ffffff; --cat-bg: #e11d48; --cat-fg: #ffffff; --chip-bg: #e11d48; --chip-fg: #ffffff; }
+.uni-pokemon { --uni-bg: #22c55e; --uni-fg: #09090b; --u-bg: #22c55e; --u-fg: #09090b; --cat-bg: #22c55e; --cat-fg: #09090b; --chip-bg: #22c55e; --chip-fg: #09090b; }
+
+.dex-uni { background: var(--uni-bg, var(--red)); color: var(--uni-fg, #ffffff); }
+
+.pt-normal { --pt-bg: #9ca3af; --pt-fg: #09090b; }
+.pt-fire { --pt-bg: #f97316; --pt-fg: #ffffff; }
+.pt-water { --pt-bg: #3b82f6; --pt-fg: #ffffff; }
+.pt-electric { --pt-bg: #facc15; --pt-fg: #09090b; }
+.pt-grass { --pt-bg: #22c55e; --pt-fg: #09090b; }
+.pt-ice { --pt-bg: #38bdf8; --pt-fg: #09090b; }
+.pt-fighting { --pt-bg: #dc2626; --pt-fg: #ffffff; }
+.pt-poison { --pt-bg: #a855f7; --pt-fg: #ffffff; }
+.pt-ground { --pt-bg: #d97706; --pt-fg: #ffffff; }
+.pt-flying { --pt-bg: #818cf8; --pt-fg: #ffffff; }
+.pt-psychic { --pt-bg: #ec4899; --pt-fg: #ffffff; }
+.pt-bug { --pt-bg: #84cc16; --pt-fg: #09090b; }
+.pt-rock { --pt-bg: #a16207; --pt-fg: #ffffff; }
+.pt-ghost { --pt-bg: #6d28d9; --pt-fg: #ffffff; }
+.pt-dragon { --pt-bg: #4f46e5; --pt-fg: #ffffff; }
+.pt-dark { --pt-bg: #334155; --pt-fg: #ffffff; }
+.pt-steel { --pt-bg: #94a3b8; --pt-fg: #09090b; }
+.pt-fairy { --pt-bg: #f472b6; --pt-fg: #09090b; }
+
+.stat-c-strength { --stat-c: #f59e0b; --sr-c: #f59e0b; color: #f59e0b; }
+.stat-c-speed { --stat-c: #38bdf8; --sr-c: #38bdf8; color: #38bdf8; }
+.stat-c-magic { --stat-c: #c084fc; --sr-c: #c084fc; color: #c084fc; }
+.stat-c-combat { --stat-c: #f97316; --sr-c: #f97316; color: #f97316; }
+.stat-c-tech { --stat-c: #22d3ee; --sr-c: #22d3ee; color: #22d3ee; }
+.stat-c-intelligence { --stat-c: #4ade80; --sr-c: #4ade80; color: #4ade80; }
+.stat-c-power { --stat-c: #f43f5e; --sr-c: #f43f5e; color: #f43f5e; }
+.stat-c-hp { --stat-c: #ef4444; --sr-c: #ef4444; color: #ef4444; }
+.stat-c-atk { --stat-c: #f97316; --sr-c: #f97316; color: #f97316; }
+.stat-c-def { --stat-c: #facc15; --sr-c: #facc15; color: #facc15; }
+.stat-c-spa { --stat-c: #38bdf8; --sr-c: #38bdf8; color: #38bdf8; }
+.stat-c-spd { --stat-c: #4ade80; --sr-c: #4ade80; color: #4ade80; }
+.stat-c-spe { --stat-c: #ec4899; --sr-c: #ec4899; color: #ec4899; }
+
+.stat-bg-strength { background: #f59e0b; }
+.stat-bg-speed { background: #38bdf8; }
+.stat-bg-magic { background: #c084fc; }
+.stat-bg-combat { background: #f97316; }
+.stat-bg-tech { background: #22d3ee; }
+.stat-bg-intelligence { background: #4ade80; }
+.stat-bg-power { background: #f43f5e; }
+.stat-bg-hp { background: #ef4444; }
+.stat-bg-atk { background: #f97316; }
+.stat-bg-def { background: #facc15; }
+.stat-bg-spa { background: #38bdf8; }
+.stat-bg-spd { background: #4ade80; }
+.stat-bg-spe { background: #ec4899; }
+
+.tier-spark-1 { inset-inline-start: 14%; inset-block-end: 10%; animation-delay: 0s; }
+.tier-spark-2 { inset-inline-start: 46%; inset-block-end: 8%; animation-delay: 0.55s; }
+.tier-spark-3 { inset-inline-start: 78%; inset-block-end: 14%; animation-delay: 1.1s; }
+.tier-spark-4 { inset-inline-start: 28%; inset-block-end: 20%; animation-delay: 1.55s; }
+
+.diff-row--two { grid-template-columns: repeat(2, 1fr); }
+.records-strip--two { grid-template-columns: repeat(2, 1fr); }
+.kp-bar-num-kill { color: #fca5a5; }
+.kp-bar-num-protect { color: #7dd3fc; }
+
+.kp-group {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(2px, 0.4dvh, 5px);
+  min-inline-size: 0;
+}
+
+.stat-slot { position: relative; }
+
+/* =========================================================
+   COMIC-BOOK CHOREOGRAPHY: 7-STAT ROLL & 1–10 KILL / PROTECT
+   Compositor-only (transform + opacity), zero layout reflow
+========================================================= */
+@keyframes comicPanelPop {
+  0% { opacity: 0; transform: translateY(10px) scale(0.95); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes comicCardDeal {
+  0% { opacity: 0; transform: translateY(-12px) scale(0.92) rotate(-2deg); }
+  65% { opacity: 1; transform: translateY(2px) scale(1.02) rotate(0.6deg); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+}
+
+@keyframes comicSlotDeal {
+  0% { opacity: 0; transform: translateY(14px) scale(0.9); }
+  70% { opacity: 1; transform: translateY(-2px) scale(1.02); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes comicImpactSheen {
+  0% { opacity: 0; transform: translateX(-135%) skewX(-24deg); }
+  25% { opacity: 0.85; }
+  100% { opacity: 0; transform: translateX(155%) skewX(-24deg); }
+}
+
+@keyframes comicBadgePop {
+  0% { opacity: 0; transform: scale(0.55) rotate(-8deg); }
+  70% { opacity: 1; transform: scale(1.12) rotate(2deg); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+}
+
+@keyframes kpRowReveal {
+  0% { opacity: 0; transform: translateX(-14px) scale(0.94); }
+  72% { opacity: 1; transform: translateX(2px) scale(1.015); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes kpBeamSlash {
+  0% { opacity: 0; transform: scaleX(0); }
+  100% { opacity: 1; transform: scaleX(1); }
+}
+
+@keyframes kpTargetPulse {
+  0%, 100% { transform: scale(1.07); }
+  50% { transform: scale(1.13); }
+}
+
+@keyframes kpNameSnap {
+  0% { opacity: 0; transform: translateX(-6px); }
+  100% { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes kpClashRowIn {
+  0% { opacity: 0; transform: translateX(-12px) scale(0.96); }
+  70% { opacity: 1; transform: translateX(2px) scale(1.01); }
+  100% { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes kpMeterFill {
+  0% { transform: scaleX(0); }
+  100% { transform: scaleX(1); }
+}
+
+@keyframes tallyPulse {
+  0% { transform: scale(1.02); }
+  50% { transform: scale(1.07); }
+  100% { transform: scale(1.05); }
+}
+
+@keyframes subtleFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+/* Tactile ink-press transitions */
+.stat-slot,
+.kp-slot,
+.comic-cta,
+.comic-btn-sm,
+.diff-mini-btn,
+.submode-pill,
+.verdict-pill,
+.mode-tab,
+.uni-pill,
+.tool-pill,
+.dracs-home-btn {
+  transition:
+    transform var(--dur-release) var(--ease-comic-out),
+    box-shadow var(--dur-release) var(--ease-comic-out),
+    background-color 140ms ease,
+    border-color 140ms ease;
+}
+
+#kp-roulette-frame[role="button"] {
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 7-Stat Roll: 3-beat board entrance choreography */
+  .stat-game-v4.is-entering .boss-compact,
+  .stat-game-v4.is-entering .score-compact {
+    animation: comicPanelPop 280ms var(--ease-comic-out) both;
+  }
+  .stat-game-v4.is-entering .stat-center-dock {
+    animation: comicCardDeal var(--dur-card-reveal) var(--ease-comic-snap) 130ms both;
+  }
+  .stat-game-v4.is-entering .stat-row .stat-col {
+    animation: comicSlotDeal 300ms var(--ease-comic-snap) both;
+  }
+
+  @supports (animation-delay: calc(sibling-index() * 0.1s)) {
+    .stat-game-v4.is-entering .stat-row:first-child .stat-col {
+      animation-delay: calc(55ms + (sibling-index() - 1) * 38ms);
+    }
+    .stat-game-v4.is-entering .stat-row:nth-child(2) .stat-col {
+      animation-delay: calc(180ms + (sibling-index() - 1) * 38ms);
+    }
+    .kp-game.is-entering .kp-group-kill > .kp-slot-row {
+      animation-delay: calc((sibling-index() - 1) * 30ms);
+    }
+    .kp-game.is-entering .kp-group-protect > .kp-slot-row {
+      animation-delay: calc(185ms + (sibling-index() - 1) * 30ms);
+    }
+    .kp-game.is-entering .kp-stage > * {
+      animation-delay: calc(90ms + (sibling-index() - 1) * 45ms);
+    }
+  }
+
+  @supports not (animation-delay: calc(sibling-index() * 0.1s)) {
+    .stat-game-v4.is-entering .stat-row:first-child .stat-col:nth-child(1) { animation-delay: 55ms; }
+    .stat-game-v4.is-entering .stat-row:first-child .stat-col:nth-child(2) { animation-delay: 93ms; }
+    .stat-game-v4.is-entering .stat-row:first-child .stat-col:nth-child(3) { animation-delay: 131ms; }
+    .stat-game-v4.is-entering .stat-row:first-child .stat-col:nth-child(4) { animation-delay: 169ms; }
+    .stat-game-v4.is-entering .stat-row:nth-child(2) .stat-col:nth-child(1) { animation-delay: 180ms; }
+    .stat-game-v4.is-entering .stat-row:nth-child(2) .stat-col:nth-child(2) { animation-delay: 218ms; }
+    .stat-game-v4.is-entering .stat-row:nth-child(2) .stat-col:nth-child(3) { animation-delay: 256ms; }
+
+    .kp-game.is-entering .kp-group-kill > .kp-slot-row:nth-child(1) { animation-delay: 0ms; }
+    .kp-game.is-entering .kp-group-kill > .kp-slot-row:nth-child(2) { animation-delay: 30ms; }
+    .kp-game.is-entering .kp-group-kill > .kp-slot-row:nth-child(3) { animation-delay: 60ms; }
+    .kp-game.is-entering .kp-group-kill > .kp-slot-row:nth-child(4) { animation-delay: 90ms; }
+    .kp-game.is-entering .kp-group-kill > .kp-slot-row:nth-child(5) { animation-delay: 120ms; }
+
+    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(1) { animation-delay: 185ms; }
+    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(2) { animation-delay: 215ms; }
+    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(3) { animation-delay: 245ms; }
+    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(4) { animation-delay: 275ms; }
+    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(5) { animation-delay: 305ms; }
+
+    .kp-game.is-entering .kp-stage > :nth-child(1) { animation-delay: 90ms; }
+    .kp-game.is-entering .kp-stage > :nth-child(2) { animation-delay: 135ms; }
+    .kp-game.is-entering .kp-stage > :nth-child(3) { animation-delay: 180ms; }
+    .kp-game.is-entering .kp-stage > :nth-child(4) { animation-delay: 225ms; }
+  }
+
+  /* 1–10 Kill Me / Protect Me: 4-beat entrance choreography */
+  .kp-game.is-entering .kp-group-kill > .kp-slot-row,
+  .kp-game.is-entering .kp-group-protect > .kp-slot-row {
+    animation: kpRowReveal 260ms var(--ease-comic-snap) both;
+  }
+  .kp-game.is-entering .kp-divider-top {
+    animation: comicPanelPop 220ms var(--ease-comic-out) 135ms both;
+  }
+  .kp-game.is-entering .kp-divider-beam {
+    transform-origin: left center;
+    animation: kpBeamSlash 260ms var(--ease-comic-out) 150ms both;
+  }
+  .kp-game.is-entering .kp-divider-bot {
+    animation: comicPanelPop 220ms var(--ease-comic-out) 170ms both;
+  }
+  .kp-game.is-entering .kp-stage > * {
+    animation: comicPanelPop 280ms var(--ease-comic-out) both;
+  }
+
+  /* Card reveal + slot slam + diagonal comic sheen */
+  .hcard.snap-in {
+    animation: cardSnapIn var(--dur-card-reveal) var(--ease-comic-snap);
+  }
+  .hcard.snap-in .hcard-art::after,
+  .stat-slot.slam::after,
+  .kp-slot.slam::after {
+    content: "";
+    position: absolute;
+    inset: -15%;
+    z-index: 6;
+    pointer-events: none;
+    background: linear-gradient(105deg, transparent 25%, rgba(254, 240, 138, 0.72) 50%, transparent 75%);
+    animation: comicImpactSheen 360ms var(--ease-comic-out) forwards;
+  }
+
+  /* 7-Stat Roll 2-beat lock-in & tally pulse */
+  .stat-slot.slam {
+    animation: slotSlam var(--dur-slot-slam) var(--ease-comic-snap);
+  }
+  .stat-slot.slam .slot-score,
+  .stat-slot.slam .slot-footer-name {
+    animation: comicBadgePop 240ms var(--ease-comic-snap) 65ms both;
+  }
+  .stat-slot.tally-lit {
+    animation: tallyPulse 200ms var(--ease-comic-out) both;
+  }
+
+  /* 1–10 Kill / Protect lock-in, target beacon, clash rows & verdict */
+  .kp-slot.slam {
+    animation: slotSlam var(--dur-slot-slam) var(--ease-comic-snap);
+  }
+  .kp-slot.slam ~ .kp-mini-name {
+    animation: kpNameSnap 220ms var(--ease-comic-out) 55ms both;
+  }
+  .kp-slot.active-target {
+    animation: kpTargetPulse 950ms ease-in-out infinite;
+  }
+  .kp-pair-row:not(.waiting) {
+    animation: kpClashRowIn 280ms var(--ease-comic-snap) both;
+  }
+  .kp-verdict-box {
+    animation: outcomeSlam 340ms var(--ease-comic-snap) both;
+  }
+  .kp-verdict-box .kp-bar-kill {
+    transform-origin: left center;
+    animation: kpMeterFill 420ms var(--ease-comic-out) 120ms both;
+  }
+  .kp-verdict-box .kp-bar-protect {
+    transform-origin: right center;
+    animation: kpMeterFill 420ms var(--ease-comic-out) 120ms both;
+  }
+  .kp-verdict-box .kp-mvp-pill:nth-child(1) {
+    animation: comicPanelPop 240ms var(--ease-comic-out) 180ms both;
+  }
+  .kp-verdict-box .kp-mvp-pill:nth-child(2) {
+    animation: comicPanelPop 240ms var(--ease-comic-out) 245ms both;
+  }
+
+  /* Tactile ink-press feedback */
+  .comic-cta:active:not(:disabled) {
+    transform: translate(3px, 3px) scale(0.97);
+    box-shadow: 2px 2px 0 var(--ink);
+    transition-duration: var(--dur-press);
+    transition-timing-function: var(--ease-press);
+  }
+  .comic-btn-sm:active:not(:disabled),
+  .diff-mini-btn:active:not(:disabled),
+  .submode-pill:active:not(:disabled),
+  .verdict-pill:active:not(:disabled),
+  .mode-tab:active:not(:disabled),
+  .uni-pill:active:not(:disabled),
+  .tool-pill:active:not(:disabled),
+  .dracs-home-btn:active {
+    transform: translate(2px, 2px) scale(0.97);
+    box-shadow: 1px 1px 0 var(--ink);
+    transition-duration: var(--dur-press);
+    transition-timing-function: var(--ease-press);
+  }
+  .stat-slot.open:active:not(:disabled) {
+    transform: translate(2px, 2px) scale(0.96);
+    box-shadow: 1.5px 1.5px 0 var(--ink);
+    transition-duration: var(--dur-press);
+    transition-timing-function: var(--ease-press);
+  }
+  .kp-slot.pickable:active:not(:disabled) {
+    transform: translate(1.5px, 1.5px) scale(0.93);
+    box-shadow: 1px 1px 0 var(--ink);
+    transition-duration: var(--dur-press);
+    transition-timing-function: var(--ease-press);
+  }
+  #kp-roulette-frame[role="button"]:active {
+    transform: translate(2px, 2px) scale(0.97);
+    box-shadow: 3px 3px 0 var(--ink);
+    transition-duration: var(--dur-press);
+    transition-timing-function: var(--ease-press);
+  }
+}
+
+/* Scope hover lifts to fine-pointer hover devices to prevent sticky touch hover */
+@media (hover: none) {
+  .stat-slot.open:hover:not(:disabled),
+  .kp-slot.pickable:hover:not(:disabled),
+  .comic-cta:hover:not(:disabled),
+  .comic-btn-sm:hover:not(:disabled),
+  .uni-pill:hover,
+  .tool-pill:hover,
+  .dracs-home-btn:hover {
+    transform: none;
+  }
+}
+
+/* Comprehensive reduced-motion mode: opacity-only transitions, zero spatial/decorative animation */
 @media (prefers-reduced-motion: reduce) {
-  .hcard, .hcard-footer, .tier-sweep, .tier-sunburst, .tier-spark { animation: none !important; }
+  .hcard,
+  .hcard-footer,
+  .hcard.spinning,
+  .hcard.snap-in,
+  .holo-sheen,
+  .tier-sweep,
+  .tier-sunburst,
+  .tier-spark,
+  .shake-light,
+  .shake-heavy,
+  .stat-slot.slam,
+  .stat-slot.slam .slot-score,
+  .stat-slot.slam .slot-footer-name,
+  .stat-slot.tally-lit,
+  .kp-slot.slam,
+  .kp-slot.slam ~ .kp-mini-name,
+  .kp-slot.active-target,
+  .stat-game-v4.is-entering *,
+  .kp-game.is-entering *,
+  .kp-verdict-box .kp-bar-kill,
+  .kp-verdict-box .kp-bar-protect,
+  .kp-verdict-box .kp-mvp-pill,
+  .hcard.snap-in .hcard-art::after,
+  .stat-slot.slam::after,
+  .kp-slot.slam::after {
+    animation: none !important;
+  }
+
+  .stat-game-v4.is-entering *,
+  .kp-game.is-entering * {
+    opacity: 1;
+  }
+
+  .outcome-banner,
+  .kp-verdict-box,
+  .kp-pair-row:not(.waiting) {
+    animation: subtleFadeIn 110ms ease-out both;
+  }
+
+  .comic-pop-word {
+    animation: subtleFadeIn 110ms ease-out both;
+  }
+
+  .flash-banner.show {
+    animation: subtleFadeIn 110ms ease-out both;
+    opacity: 1;
+  }
+
+  .comic-toast {
+    transform: translateX(-50%);
+    transition: opacity 110ms ease-out;
+  }
+  .comic-toast.show {
+    transform: translateX(-50%);
+  }
+
+  .stat-slot,
+  .kp-slot,
+  .comic-cta,
+  .comic-btn-sm,
+  .diff-mini-btn,
+  .submode-pill,
+  .verdict-pill,
+  .mode-tab,
+  .uni-pill,
+  .tool-pill,
+  .dracs-home-btn {
+    transition: background-color 110ms ease, border-color 110ms ease, opacity 110ms ease;
+  }
+
+  .comic-cta:active:not(:disabled),
+  .comic-btn-sm:active:not(:disabled),
+  .stat-slot.open:active:not(:disabled),
+  .kp-slot.pickable:active:not(:disabled) {
+    opacity: 0.86;
+    transform: none;
+  }
 }

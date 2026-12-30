@@ -15,7 +15,13 @@ import {
   type PokemonType,
   type StatKey,
 } from "../types";
-import { escapeHTML, heroCardHTML, portraitImgHTML } from "../ui";
+import { applyDataBarWidths, escapeHTML, heroCardHTML, portraitImgHTML } from "../ui";
+
+function parseBoundedIndex(raw: string | undefined, maxExclusive: number): number | null {
+  if (raw === undefined || !/^\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n < maxExclusive ? n : null;
+}
 
 export interface ModeHost {
   stageMount: HTMLElement;
@@ -497,8 +503,9 @@ export class ExtraModesController {
 
     this.host.stageMount.querySelectorAll<HTMLButtonElement>("[data-brow]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const rIdx = Number(btn.dataset.brow);
-        const colIdx = Number(btn.dataset.bcol);
+        const rIdx = parseBoundedIndex(btn.dataset.brow, st.rows.length);
+        const colIdx = parseBoundedIndex(btn.dataset.bcol, 3);
+        if (rIdx === null || colIdx === null || !st.rows[rIdx]?.[colIdx]) return;
         if (st.picks[rIdx] === colIdx) {
           st.picks[rIdx] = null;
           this.host.sound.click();
@@ -805,7 +812,10 @@ export class ExtraModesController {
     `;
 
     this.host.stageMount.querySelectorAll<HTMLButtonElement>("[data-crew-slot]").forEach((btn) => {
-      btn.addEventListener("click", () => this.lockCrewRole(Number(btn.dataset.crewSlot)));
+      btn.addEventListener("click", () => {
+        const idx = parseBoundedIndex(btn.dataset.crewSlot, CREW_ROLES.length);
+        if (idx !== null) this.lockCrewRole(idx);
+      });
     });
     document.getElementById("crewSkipBtn")?.addEventListener("click", () => {
       if (st.skipsLeft <= 0 || st.complete) return;
@@ -1108,7 +1118,7 @@ export class ExtraModesController {
 
         <div class="fraud-fuse-wrap">
           <div class="fraud-fuse-track">
-            <div id="fraudFuseFill" class="fraud-fuse-fill" style="inline-size:${(st.timeLeftMs / 5000) * 100}%"></div>
+            <div id="fraudFuseFill" class="fraud-fuse-fill" data-bar-pct="${Math.max(0, Math.min(100, (st.timeLeftMs / 5000) * 100))}"></div>
           </div>
           <span id="fraudFuseText" class="fraud-fuse-num">${(st.timeLeftMs / 1000).toFixed(1)}s</span>
         </div>
@@ -1148,8 +1158,13 @@ export class ExtraModesController {
       </section>
     `;
 
+    applyDataBarWidths(this.host.stageMount);
+
     this.host.stageMount.querySelectorAll<HTMLButtonElement>("[data-fraud-idx]").forEach((btn) => {
-      btn.addEventListener("click", () => this.handleFraudAnswer(Number(btn.dataset.fraudIdx)));
+      btn.addEventListener("click", () => {
+        const idx = parseBoundedIndex(btn.dataset.fraudIdx, st.cards.length);
+        if (idx !== null) this.handleFraudAnswer(idx);
+      });
     });
     document.getElementById("fraudAgainBtn")?.addEventListener("click", () => {
       this.host.sound.reroll();

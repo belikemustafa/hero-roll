@@ -1,4 +1,4 @@
-import { getDefenseProfile, POKE_TYPE_META, typeBadgesHTML } from "./pokemonTypes";
+import { createTypeBadgeNodes, getDefenseProfile, POKE_TYPE_META, typeBadgesHTML } from "./pokemonTypes";
 import { POKE_STATS, UNIVERSE_META, type Character } from "./types";
 
 export type CardTier = "common" | "rare" | "epic" | "legendary" | "mythic";
@@ -7,6 +7,45 @@ export interface TierMeta {
   id: CardTier;
   label: string;
   shortTag: string;
+}
+
+const LOCAL_PORTRAIT_RE = /^\/portraits\/[a-z0-9_-]+\.webp$/i;
+const POKE_CDN_RE = /^https:\/\/cdn\.jsdelivr\.net\/gh\/PokeAPI\/sprites@master\/sprites\/pokemon\/other\/official-artwork\/\d+\.png$/;
+const POKE_RAW_RE = /^https:\/\/raw\.githubusercontent\.com\/PokeAPI\/sprites\/master\/sprites\/pokemon\/other\/official-artwork\/\d+\.png$/;
+
+export function safePortraitUrl(url: string | undefined): string {
+  if (!url) return "";
+  if (LOCAL_PORTRAIT_RE.test(url) || POKE_CDN_RE.test(url) || POKE_RAW_RE.test(url)) {
+    return url;
+  }
+  return "";
+}
+
+export function applyDataBarWidths(root: ParentNode): void {
+  root.querySelectorAll<HTMLElement>("[data-bar-pct]").forEach((el) => {
+    const raw = Number(el.dataset.barPct);
+    if (!Number.isFinite(raw)) return;
+    const clamped = Math.max(0, Math.min(100, raw));
+    el.style.inlineSize = `${clamped}%`;
+  });
+}
+
+let imgFallbackBound = false;
+export function initImageFallbackDelegation(): void {
+  if (imgFallbackBound) return;
+  imgFallbackBound = true;
+  document.addEventListener(
+    "error",
+    (e) => {
+      const target = e.target;
+      if (!(target instanceof HTMLImageElement)) return;
+      const fb = safePortraitUrl(target.dataset.fallbackSrc);
+      if (!fb || target.dataset.fbApplied === "1") return;
+      target.dataset.fbApplied = "1";
+      target.src = fb;
+    },
+    true,
+  );
 }
 
 export function getCardTier(overall: number): TierMeta {
@@ -22,51 +61,76 @@ export function escapeHTML(str: string): string {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 }
 
-/** Safe portrait img markup with Pokémon raw-GitHub fallback and crisp framing. */
+/** Safe portrait img markup with delegated Pokémon raw-GitHub fallback and crisp framing. */
 export function portraitImgHTML(c: Character, idAttr = "", cls = ""): string {
-  const idPart = idAttr ? ` id="${idAttr}"` : "";
+  const idPart = idAttr ? ` id="${escapeHTML(idAttr)}"` : "";
   const isPoke = c.universe === "POKEMON";
   const classes = [cls, isPoke ? "is-pokemon" : ""].filter(Boolean).join(" ");
-  const clsPart = classes ? ` class="${classes}"` : "";
-  const fallback = c.fallbackPortrait
-    ? ` onerror="if(!this.dataset.fb){this.dataset.fb='1';this.src='${c.fallbackPortrait}';}"`
-    : "";
-  return `<img${idPart}${clsPart} src="${c.portrait}" alt="${escapeHTML(c.name)}" loading="eager" decoding="async"${fallback} />`;
+  const clsPart = classes ? ` class="${escapeHTML(classes)}"` : "";
+  const src = safePortraitUrl(c.portrait);
+  const fb = safePortraitUrl(c.fallbackPortrait);
+  const fallback = fb ? ` data-fallback-src="${escapeHTML(fb)}"` : "";
+  return `<img${idPart}${clsPart} src="${escapeHTML(src)}" alt="${escapeHTML(c.name)}" loading="eager" decoding="async"${fallback} />`;
+}
+
+export function createPortraitImgEl(c: Character, cls = ""): HTMLImageElement {
+  const img = document.createElement("img");
+  const isPoke = c.universe === "POKEMON";
+  const classes = [cls, isPoke ? "is-pokemon" : ""].filter(Boolean).join(" ");
+  if (classes) img.className = classes;
+  img.src = safePortraitUrl(c.portrait);
+  img.alt = c.name;
+  img.loading = "eager";
+  img.decoding = "async";
+  const fb = safePortraitUrl(c.fallbackPortrait);
+  if (fb) img.dataset.fallbackSrc = fb;
+  return img;
+}
+
+/** Updates a live spinning/roulette portrait image in-place while resetting delegated fallback state. */
+export function updatePortraitImgEl(img: HTMLImageElement | null, c: Character): void {
+  if (!img) return;
+  delete img.dataset.fbApplied;
+  const fb = safePortraitUrl(c.fallbackPortrait);
+  if (fb) img.dataset.fallbackSrc = fb;
+  else delete img.dataset.fallbackSrc;
+  img.alt = c.name;
+  img.classList.toggle("is-pokemon", c.universe === "POKEMON");
+  img.src = safePortraitUrl(c.portrait);
 }
 
 export function uniBadgeHTML(c: Character, idAttr = "", hidePokeTypes = false): string {
-  const idPart = idAttr ? ` id="${idAttr}"` : "";
+  const idPart = idAttr ? ` id="${escapeHTML(idAttr)}"` : "";
   if (c.universe === "POKEMON" && c.pokemonTypes?.length && !hidePokeTypes) {
     return `<span${idPart} class="uni-badge-poke-stack">${typeBadgesHTML(c.pokemonTypes, true)}</span>`;
   }
   const meta = UNIVERSE_META[c.universe];
-  return `<span${idPart} class="uni-badge uni-${c.universe.toLowerCase()}" style="--uni-bg:${meta.bg};--uni-fg:${meta.color}">${meta.label}</span>`;
+  return `<span${idPart} class="uni-badge uni-${c.universe.toLowerCase()}">${escapeHTML(meta.label)}</span>`;
 }
 
-/** Updates a live spinning card's universe/type badge element in-place. */
+/** Updates a live spinning card's universe/type badge element in-place without innerHTML or inline styles. */
 export function updateUniBadgeEl(el: HTMLElement | null, c: Character, hidePokeTypes = false): void {
   if (!el) return;
   if (c.universe === "POKEMON" && c.pokemonTypes?.length && !hidePokeTypes) {
     el.className = "uni-badge-poke-stack";
-    el.removeAttribute("style");
-    el.innerHTML = typeBadgesHTML(c.pokemonTypes, true);
+    el.replaceChildren(...createTypeBadgeNodes(c.pokemonTypes, true));
   } else {
     const meta = UNIVERSE_META[c.universe];
     el.className = `uni-badge uni-${c.universe.toLowerCase()}`;
-    el.setAttribute("style", `--uni-bg:${meta.bg};--uni-fg:${meta.color}`);
     el.textContent = meta.label;
   }
 }
 
 function mythicSparksHTML(): string {
   return `
-    <span class="tier-spark" style="left:14%;bottom:10%;animation-delay:0s"></span>
-    <span class="tier-spark" style="left:46%;bottom:8%;animation-delay:0.55s"></span>
-    <span class="tier-spark" style="left:78%;bottom:14%;animation-delay:1.1s"></span>
-    <span class="tier-spark" style="left:28%;bottom:20%;animation-delay:1.55s"></span>
+    <span class="tier-spark tier-spark-1"></span>
+    <span class="tier-spark tier-spark-2"></span>
+    <span class="tier-spark tier-spark-3"></span>
+    <span class="tier-spark tier-spark-4"></span>
   `;
 }
 
@@ -96,9 +160,9 @@ export function heroCardHTML(
   const isNeutral = Boolean(opts.neutral);
   const tier = getCardTier(c.overall);
   const spin = opts.spinning ? " spinning" : "";
-  const extra = opts.extraClass ? ` ${opts.extraClass}` : "";
-  const frameId = opts.frameId ? ` id="${opts.frameId}"` : "";
-  const nameId = opts.nameId ? ` id="${opts.nameId}"` : "";
+  const extra = opts.extraClass ? ` ${escapeHTML(opts.extraClass)}` : "";
+  const frameId = opts.frameId ? ` id="${escapeHTML(opts.frameId)}"` : "";
+  const nameId = opts.nameId ? ` id="${escapeHTML(opts.nameId)}"` : "";
   const pokeClass = c.universe === "POKEMON" ? " poke-bg" : "";
   const fxDisabled = isNeutral || document.documentElement.dataset.holoFx === "off";
 
@@ -107,12 +171,12 @@ export function heroCardHTML(
   const showSparks = !fxDisabled && tier.id === "mythic";
   const showTilt = !fxDisabled && (tier.id === "epic" || tier.id === "legendary" || tier.id === "mythic");
   const tierTag = !isNeutral && !opts.hideTierTag && (tier.id === "legendary" || tier.id === "mythic")
-    ? `<span class="tier-ribbon-tag tier-tag-${tier.id}">${tier.shortTag}</span>`
+    ? `<span class="tier-ribbon-tag tier-tag-${tier.id}">${escapeHTML(tier.shortTag)}</span>`
     : "";
   const tierCls = isNeutral ? "tier-neutral" : `tier-${tier.id}`;
 
   return `
-    <div${frameId} class="hcard hcard-${size} ${tierCls}${spin}${extra}"${showTilt ? ' data-holo-tilt="1"' : ""} data-inspect-card="${c.id}"${isNeutral ? ' data-inspect-blind="1"' : ""}>
+    <div${frameId} class="hcard hcard-${size} ${tierCls}${spin}${extra}"${showTilt ? ' data-holo-tilt="1"' : ""} data-inspect-card="${escapeHTML(c.id)}"${isNeutral ? ' data-inspect-blind="1"' : ""}>
       <div class="hcard-inner">
         <div class="hcard-art${pokeClass}">
           ${showBurst ? `<div class="tier-sunburst" aria-hidden="true"></div>` : ""}
@@ -122,11 +186,11 @@ export function heroCardHTML(
           ${showTilt ? `<div class="tier-foil-glint" aria-hidden="true"></div>` : ""}
           ${uniBadgeHTML(c, opts.uniId ?? "", Boolean(opts.hidePokeTypes))}
           ${tierTag}
-          ${opts.topRightPill ? `<span class="hcard-pill">${opts.topRightPill}</span>` : ""}
+          ${opts.topRightPill ? `<span class="hcard-pill">${escapeHTML(opts.topRightPill)}</span>` : ""}
         </div>
         <div class="hcard-footer">
           <div${nameId} class="hcard-name" title="${escapeHTML(c.name)}">${escapeHTML(c.name)}</div>
-          ${opts.subline ? `<div class="hcard-sub">${opts.subline}</div>` : ""}
+          ${opts.subline ? `<div class="hcard-sub">${escapeHTML(opts.subline)}</div>` : ""}
         </div>
       </div>
     </div>
@@ -253,10 +317,10 @@ export function openCardInspector(c: Character, blind = false): void {
   if (isPoke && c.pokemonTypes) {
     const def = getDefenseProfile(c.pokemonTypes);
     const weakList = [
-      ...def.weak4x.map((t) => `<span class="poke-type-pill compact" style="--pt-bg:${POKE_TYPE_META[t].bg};--pt-fg:${POKE_TYPE_META[t].fg}">${POKE_TYPE_META[t].short} 4×</span>`),
-      ...def.weak2x.map((t) => `<span class="poke-type-pill compact" style="--pt-bg:${POKE_TYPE_META[t].bg};--pt-fg:${POKE_TYPE_META[t].fg}">${POKE_TYPE_META[t].short} 2×</span>`),
+      ...def.weak4x.map((t) => `<span class="poke-type-pill pt-${t} compact">${POKE_TYPE_META[t].short} 4×</span>`),
+      ...def.weak2x.map((t) => `<span class="poke-type-pill pt-${t} compact">${POKE_TYPE_META[t].short} 2×</span>`),
     ];
-    const immList = def.immune.map((t) => `<span class="poke-type-pill compact" style="--pt-bg:${POKE_TYPE_META[t].bg};--pt-fg:${POKE_TYPE_META[t].fg}">${POKE_TYPE_META[t].short} 0×</span>`);
+    const immList = def.immune.map((t) => `<span class="poke-type-pill pt-${t} compact">${POKE_TYPE_META[t].short} 0×</span>`);
     pokeMatchupHTML = `
       <div class="inspect-type-box">
         <div class="inspect-type-row">
@@ -284,10 +348,11 @@ export function openCardInspector(c: Character, blind = false): void {
          ${POKE_STATS.map((st) => {
            const val = c.pokemonStats![st.key];
            const pct = Math.min(100, Math.round((val / 180) * 100));
+           const sk = st.key.toLowerCase();
            return `
              <div class="inspect-stat-row">
-               <span class="isr-lbl" style="color:${st.color}">${st.short}</span>
-               <div class="isr-track"><div class="isr-fill" style="inline-size:${pct}%;background:${st.color}"></div></div>
+               <span class="isr-lbl stat-c-${sk}">${st.short}</span>
+               <div class="isr-track"><div class="isr-fill stat-bg-${sk}" data-bar-pct="${pct}"></div></div>
                <strong class="isr-val ${val >= 120 ? "crit" : ""}">${val}</strong>
              </div>`;
          }).join("")}
@@ -297,10 +362,11 @@ export function openCardInspector(c: Character, blind = false): void {
          ${STAT_META_LIST.map((st) => {
            const val = c.stats[st.key];
            const pct = Math.round((val / 20) * 100);
+           const sk = st.key.toLowerCase();
            return `
              <div class="inspect-stat-row">
-               <span class="isr-lbl" style="color:${st.color}">${st.short}</span>
-               <div class="isr-track"><div class="isr-fill" style="inline-size:${pct}%;background:${st.color}"></div></div>
+               <span class="isr-lbl stat-c-${sk}">${st.short}</span>
+               <div class="isr-track"><div class="isr-fill stat-bg-${sk}" data-bar-pct="${pct}"></div></div>
                <strong class="isr-val ${val >= 19 ? "crit" : ""}">${val}</strong>
              </div>`;
          }).join("")}
@@ -309,9 +375,9 @@ export function openCardInspector(c: Character, blind = false): void {
   dlg.innerHTML = `
     <div class="modal-head">
       <div class="inspect-head-badges">
-        <span class="uni-badge inline-uni" style="--uni-bg:${meta.bg};--uni-fg:${meta.color}">${meta.icon} ${meta.label}</span>
-        ${isPoke && c.pokemonTypes ? typeBadgesHTML(c.pokemonTypes, false) : `<span class="inspect-align-pill align-${alignCls}">${c.alignment}</span>`}
-        ${!blind ? `<span class="dex-tier-pill tier-pill-${tier.id}">${tier.shortTag || tier.label} · ${isPoke && c.pokemonStats ? `BST ${c.pokemonStats.bst}` : `OVR ${c.overall}`}</span>` : ""}
+        <span class="uni-badge uni-${c.universe.toLowerCase()} inline-uni">${meta.icon} ${escapeHTML(meta.label)}</span>
+        ${isPoke && c.pokemonTypes ? typeBadgesHTML(c.pokemonTypes, false) : `<span class="inspect-align-pill align-${alignCls}">${escapeHTML(c.alignment)}</span>`}
+        ${!blind ? `<span class="dex-tier-pill tier-pill-${tier.id}">${escapeHTML(tier.shortTag || tier.label)} · ${isPoke && c.pokemonStats ? `BST ${c.pokemonStats.bst}` : `OVR ${c.overall}`}</span>` : ""}
       </div>
       <button type="button" class="modal-close-btn" id="closeInspectBtn" aria-label="Close card details">✕</button>
     </div>
@@ -324,7 +390,7 @@ export function openCardInspector(c: Character, blind = false): void {
         </div>
         <div class="inspect-hero-meta">
           <h3 class="inspect-name">${escapeHTML(c.name)}</h3>
-          <div class="inspect-origin">${UNIVERSE_DESC[c.universe] ?? c.universe}</div>
+          <div class="inspect-origin">${escapeHTML(UNIVERSE_DESC[c.universe] ?? c.universe)}</div>
           <p class="inspect-bio">${escapeHTML(buildCardSummary(c, blind))}</p>
         </div>
       </div>
@@ -333,6 +399,7 @@ export function openCardInspector(c: Character, blind = false): void {
     </div>
   `;
 
+  applyDataBarWidths(dlg);
   dlg.querySelector("#closeInspectBtn")?.addEventListener("click", () => dlg.close());
   if (!dlg.open) dlg.showModal();
 }

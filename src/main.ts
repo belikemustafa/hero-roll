@@ -44,19 +44,65 @@ import {
   type PokemonType,
 } from "./types";
 import {
+  applyDataBarWidths,
   copyToClipboard,
+  createPortraitImgEl,
   escapeHTML,
   getCardTier,
   heroCardHTML,
   initCardInspector,
   initHoloTiltDelegation,
+  initImageFallbackDelegation,
   portraitImgHTML,
+  updatePortraitImgEl,
   updateUniBadgeEl,
 } from "./ui";
 
 const staleModes = new Set<GameMode>();
 
 type KPSubMode = "roulette" | "blind";
+
+const VALID_UNIVERSES = new Set<string>(ALL_UNIVERSES);
+const VALID_MODES = new Set<string>(GAME_MODES.map((m) => m.id));
+const VALID_DIFFICULTIES = new Set<string>(["NORMAL", "HARD", "NIGHTMARE"]);
+const VALID_STAT_KEYS = new Set<string>(STATS.map((s) => s.key));
+const VALID_POKE_STAT_KEYS = new Set<string>(POKE_STATS.map((s) => s.key));
+const VALID_KP_SUBMODES = new Set<string>(["roulette", "blind"]);
+const VALID_KP_VERDICTS = new Set<string>(["knockout", "total"]);
+
+function isUniverse(v: string | undefined): v is Universe {
+  return typeof v === "string" && VALID_UNIVERSES.has(v);
+}
+
+function isGameMode(v: string | undefined): v is GameMode {
+  return typeof v === "string" && VALID_MODES.has(v);
+}
+
+function isDifficulty(v: string | undefined): v is Difficulty {
+  return typeof v === "string" && VALID_DIFFICULTIES.has(v);
+}
+
+function isStatKey(v: string | undefined): v is StatKey {
+  return typeof v === "string" && VALID_STAT_KEYS.has(v);
+}
+
+function isPokeStatKey(v: string | undefined): v is PokeStatKey {
+  return typeof v === "string" && VALID_POKE_STAT_KEYS.has(v);
+}
+
+function isKPSubMode(v: string | undefined): v is KPSubMode {
+  return typeof v === "string" && VALID_KP_SUBMODES.has(v);
+}
+
+function isKPVerdictMode(v: string | undefined): v is KPVerdictMode {
+  return typeof v === "string" && VALID_KP_VERDICTS.has(v);
+}
+
+function parseSlotIndex(raw: string | undefined, maxExclusive: number): number | null {
+  if (raw === undefined || !/^\d+$/.test(raw)) return null;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 && n < maxExclusive ? n : null;
+}
 
 interface TwoPlayerTracker {
   seed: string;
@@ -103,11 +149,14 @@ let settings: AppSettings = loadSettings();
 sound.syncMute(settings.sfxEnabled);
 document.documentElement.dataset.holoFx = settings.holoEnabled ? "on" : "off";
 initHoloTiltDelegation();
+initImageFallbackDelegation();
 
 let records: PlayerRecords = loadRecords();
 
 let activeMode: GameMode = "stat";
+let roundEpoch = 0;
 let activeSpinTimer: number | null = null;
+let delayedSpinTimer: number | null = null;
 let kpAutoInterval: number | null = null;
 let kpClashTimer: number | null = null;
 let toastTimer: number | null = null;
@@ -134,7 +183,10 @@ function showToast(msg: string): void {
 }
 
 function showFlashBanner(text: string): void {
-  flashBanner.innerHTML = `<div class="flash-banner-inner">${escapeHTML(text)}</div>`;
+  const inner = document.createElement("div");
+  inner.className = "flash-banner-inner";
+  inner.textContent = text;
+  flashBanner.replaceChildren(inner);
   flashBanner.classList.remove("show");
   void flashBanner.offsetWidth;
   flashBanner.classList.add("show");
@@ -175,9 +227,14 @@ async function shareScore(text: string): Promise<void> {
 }
 
 function stopAllTimers(): void {
+  roundEpoch++;
   if (activeSpinTimer !== null) {
     window.clearTimeout(activeSpinTimer);
     activeSpinTimer = null;
+  }
+  if (delayedSpinTimer !== null) {
+    window.clearTimeout(delayedSpinTimer);
+    delayedSpinTimer = null;
   }
   if (kpAutoInterval !== null) {
     window.clearInterval(kpAutoInterval);
@@ -192,7 +249,7 @@ function stopAllTimers(): void {
 
 function flyCardTo(fromEl: HTMLElement | null, toEl: HTMLElement | null, char: Character): void {
   if (!fromEl || !toEl) return;
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (rawFx.isReducedMotion()) return;
   const r1 = fromEl.getBoundingClientRect();
   const r2 = toEl.getBoundingClientRect();
   if (r1.width === 0 || r2.width === 0) return;
@@ -203,22 +260,33 @@ function flyCardTo(fromEl: HTMLElement | null, toEl: HTMLElement | null, char: C
   ghost.style.top = `${r1.top}px`;
   ghost.style.width = `${r1.width}px`;
   ghost.style.height = `${r1.height}px`;
-  ghost.innerHTML = portraitImgHTML(char);
+  ghost.appendChild(createPortraitImgEl(char));
   document.body.appendChild(ghost);
 
   const dx = r2.left + r2.width / 2 - (r1.left + r1.width / 2);
   const dy = r2.top + r2.height / 2 - (r1.top + r1.height / 2);
   const scale = Math.max(0.28, r2.width / r1.width);
 
-  const anim = ghost.animate(
-    [
-      { transform: "translate(0,0) scale(1) rotate(0deg)", opacity: 1 },
-      { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 32}px) scale(${(1 + scale) * 0.52}) rotate(-9deg)`, opacity: 1, offset: 0.5 },
-      { transform: `translate(${dx}px, ${dy}px) scale(${scale}) rotate(4deg)`, opacity: 0.9 },
-    ],
-    { duration: 340, easing: "cubic-bezier(0.22, 1.12, 0.36, 1)", fill: "forwards" }
-  );
-  anim.onfinish = () => ghost.remove();
+  let removed = false;
+  const cleanup = () => {
+    if (removed) return;
+    removed = true;
+    ghost.remove();
+  };
+
+  if (typeof ghost.animate === "function") {
+    const anim = ghost.animate(
+      [
+        { transform: "translate(0,0) scale(1) rotate(0deg)", opacity: 1 },
+        { transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 32}px) scale(${(1 + scale) * 0.52}) rotate(-9deg)`, opacity: 1, offset: 0.5 },
+        { transform: `translate(${dx}px, ${dy}px) scale(${scale}) rotate(4deg)`, opacity: 0.9 },
+      ],
+      { duration: 340, easing: "cubic-bezier(0.22, 1.12, 0.36, 1)", fill: "forwards" }
+    );
+    anim.onfinish = cleanup;
+    anim.oncancel = cleanup;
+  }
+  window.setTimeout(cleanup, 500);
 }
 
 function runCardSpin(
@@ -227,43 +295,66 @@ function runCardSpin(
   uniId: string,
   frameId: string,
   finalChar: Character,
-  onDone: () => void
+  onDone: () => void,
+  epoch: number = roundEpoch
 ): void {
-  if (activeSpinTimer !== null) window.clearTimeout(activeSpinTimer);
+  if (activeSpinTimer !== null) {
+    window.clearTimeout(activeSpinTimer);
+    activeSpinTimer = null;
+  }
+
+  const finishReveal = () => {
+    if (epoch !== roundEpoch) return;
+    const img = document.getElementById(imgId) as HTMLImageElement | null;
+    const nameEl = document.getElementById(nameId);
+    const uniEl = document.getElementById(uniId);
+    const frame = document.getElementById(frameId);
+    updatePortraitImgEl(img, finalChar);
+    if (nameEl) nameEl.textContent = finalChar.name;
+    updateUniBadgeEl(uniEl, finalChar);
+    frame?.classList.remove("spinning");
+    if (!rawFx.isReducedMotion()) {
+      frame?.classList.add("snap-in");
+      window.setTimeout(() => frame?.classList.remove("snap-in"), 340);
+    }
+    sound.lock(false);
+    activeSpinTimer = null;
+    onDone();
+  };
+
+  if (rawFx.isReducedMotion()) {
+    activeSpinTimer = window.setTimeout(finishReveal, 16);
+    return;
+  }
+
   const pool = getSelectedPool();
   const totalFlashes = 10;
   let step = 0;
 
   const tick = () => {
+    if (epoch !== roundEpoch) {
+      activeSpinTimer = null;
+      return;
+    }
     const img = document.getElementById(imgId) as HTMLImageElement | null;
     const nameEl = document.getElementById(nameId);
     const uniEl = document.getElementById(uniId);
-    const frame = document.getElementById(frameId);
     if (!img || !nameEl) {
+      activeSpinTimer = null;
       onDone();
       return;
     }
 
     if (step < totalFlashes) {
       const rnd = pool[Math.floor(Math.random() * pool.length)];
-      img.src = rnd.portrait;
-      img.classList.toggle("is-pokemon", rnd.universe === "POKEMON");
+      updatePortraitImgEl(img, rnd);
       nameEl.textContent = rnd.name;
       updateUniBadgeEl(uniEl, rnd);
       sound.tick(step);
       step++;
       activeSpinTimer = window.setTimeout(tick, 38 + step * 7);
     } else {
-      img.src = finalChar.portrait;
-      img.classList.toggle("is-pokemon", finalChar.universe === "POKEMON");
-      nameEl.textContent = finalChar.name;
-      updateUniBadgeEl(uniEl, finalChar);
-      frame?.classList.remove("spinning");
-      frame?.classList.add("snap-in");
-      window.setTimeout(() => frame?.classList.remove("snap-in"), 340);
-      sound.lock(false);
-      activeSpinTimer = null;
-      onDone();
+      finishReveal();
     }
   };
   tick();
@@ -370,7 +461,7 @@ function renderHeaderBars(): void {
     ${ALL_UNIVERSES.map((u) => {
       const m = UNIVERSE_META[u];
       const on = sel.has(u);
-      return `<button type="button" class="uni-pill uni-cat-pill ${on ? "active" : ""}" data-uni="${u}" aria-pressed="${on}" style="--u-bg:${m.bg};--u-fg:${m.color}">${m.label}</button>`;
+      return `<button type="button" class="uni-pill uni-cat-pill uni-${u.toLowerCase()} ${on ? "active" : ""}" data-uni="${u}" aria-pressed="${on}">${m.label}</button>`;
     }).join("")}
   `;
 
@@ -386,7 +477,8 @@ function renderHeaderBars(): void {
 
   universeBar.querySelectorAll<HTMLButtonElement>("[data-uni]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const u = btn.dataset.uni as Universe;
+      const u = btn.dataset.uni;
+      if (!isUniverse(u)) return;
       const cur = new Set(settings.selectedUniverses);
       if (cur.size === ALL_UNIVERSES.length) {
         settings.selectedUniverses = [u];
@@ -425,11 +517,18 @@ function renderHeaderBars(): void {
   }).join("");
 
   modeSwitcher.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((tab) => {
-    tab.addEventListener("click", () => switchMode(tab.dataset.mode as GameMode));
+    tab.addEventListener("click", () => {
+      const mode = tab.dataset.mode;
+      if (isGameMode(mode)) switchMode(mode);
+    });
   });
 
   const activeTab = modeSwitcher.querySelector<HTMLElement>('[aria-selected="true"]');
-  activeTab?.scrollIntoView({ block: "nearest", inline: "center", behavior: "smooth" });
+  activeTab?.scrollIntoView({
+    block: "nearest",
+    inline: "center",
+    behavior: rawFx.isReducedMotion() ? "auto" : "smooth",
+  });
 }
 
 // =========================================================================
@@ -454,6 +553,7 @@ interface StatGameState {
   justSlammedStat: StatKey | null;
   tallyActivePoke: PokeStatKey | null;
   justSlammedPoke: PokeStatKey | null;
+  boardEntering: boolean;
 }
 
 function computeThreat(target: Character, diff: Difficulty, pokeMode: boolean): number {
@@ -514,6 +614,7 @@ function createFreshStatState(): StatGameState {
     justSlammedStat: null,
     tallyActivePoke: null,
     justSlammedPoke: null,
+    boardEntering: true,
   };
 }
 
@@ -521,14 +622,24 @@ let statState: StatGameState = createFreshStatState();
 
 function startNewStatGame(animate = true): void {
   stopAllTimers();
+  const epoch = roundEpoch;
   statState = createFreshStatState();
   if (animate) {
     statState.spinning = true;
     render();
-    runCardSpin("stat-draw-img", "stat-draw-name", "stat-draw-uni", "stat-draw-frame", statState.current, () => {
-      statState.spinning = false;
-      render();
-    });
+    runCardSpin(
+      "stat-draw-img",
+      "stat-draw-name",
+      "stat-draw-uni",
+      "stat-draw-frame",
+      statState.current,
+      () => {
+        if (epoch !== roundEpoch) return;
+        statState.spinning = false;
+        render();
+      },
+      epoch
+    );
   } else {
     render();
   }
@@ -547,6 +658,7 @@ function drawNextStatCard(): Character {
 
 function rerollStatCard(): void {
   if (statState.spinning || statState.tallying || statState.complete || statState.rerollsLeft <= 0) return;
+  const epoch = roundEpoch;
   statState.rerollsLeft--;
   statState.spinning = true;
   sound.reroll();
@@ -554,14 +666,24 @@ function rerollStatCard(): void {
   const next = drawNextStatCard();
   statState.current = next;
   render();
-  runCardSpin("stat-draw-img", "stat-draw-name", "stat-draw-uni", "stat-draw-frame", next, () => {
-    statState.spinning = false;
-    render();
-  });
+  runCardSpin(
+    "stat-draw-img",
+    "stat-draw-name",
+    "stat-draw-uni",
+    "stat-draw-frame",
+    next,
+    () => {
+      if (epoch !== roundEpoch) return;
+      statState.spinning = false;
+      render();
+    },
+    epoch
+  );
 }
 
 function lockPokeStatSlot(stat: PokeStatKey): void {
   if (statState.spinning || statState.tallying || statState.complete || statState.assignedPoke[stat]) return;
+  const epoch = roundEpoch;
   const char = statState.current;
   const { effective, matchup } = getPokeSlotEffective(char, stat, statState.target);
   const statDef = POKE_STATS.find((x) => x.key === stat)!;
@@ -593,24 +715,35 @@ function lockPokeStatSlot(stat: PokeStatKey): void {
   if (filled === POKE_STATS.length) {
     statState.tallying = true;
     render();
-    void runStatTally();
+    void runStatTally(epoch);
   } else {
     statState.current = drawNextStatCard();
     statState.spinning = true;
     render();
-    window.setTimeout(() => {
-      if (activeMode !== "stat") return;
-      runCardSpin("stat-draw-img", "stat-draw-name", "stat-draw-uni", "stat-draw-frame", statState.current, () => {
-        statState.spinning = false;
-        statState.justSlammedPoke = null;
-        render();
-      });
-    }, 100);
+    delayedSpinTimer = window.setTimeout(() => {
+      delayedSpinTimer = null;
+      if (activeMode !== "stat" || epoch !== roundEpoch) return;
+      runCardSpin(
+        "stat-draw-img",
+        "stat-draw-name",
+        "stat-draw-uni",
+        "stat-draw-frame",
+        statState.current,
+        () => {
+          if (epoch !== roundEpoch) return;
+          statState.spinning = false;
+          statState.justSlammedPoke = null;
+          render();
+        },
+        epoch
+      );
+    }, rawFx.isReducedMotion() ? 16 : 100);
   }
 }
 
 function lockStatSlot(stat: StatKey): void {
   if (statState.spinning || statState.tallying || statState.complete || statState.assigned[stat]) return;
+  const epoch = roundEpoch;
   const char = statState.current;
   const val = char.stats[stat];
   const fromEl = document.getElementById("stat-draw-frame");
@@ -634,24 +767,36 @@ function lockStatSlot(stat: StatKey): void {
   if (filled === STATS.length) {
     statState.tallying = true;
     render();
-    void runStatTally();
+    void runStatTally(epoch);
   } else {
     statState.current = drawNextStatCard();
     statState.spinning = true;
     render();
-    window.setTimeout(() => {
-      if (activeMode !== "stat") return;
-      runCardSpin("stat-draw-img", "stat-draw-name", "stat-draw-uni", "stat-draw-frame", statState.current, () => {
-        statState.spinning = false;
-        statState.justSlammedStat = null;
-        render();
-      });
-    }, 100);
+    delayedSpinTimer = window.setTimeout(() => {
+      delayedSpinTimer = null;
+      if (activeMode !== "stat" || epoch !== roundEpoch) return;
+      runCardSpin(
+        "stat-draw-img",
+        "stat-draw-name",
+        "stat-draw-uni",
+        "stat-draw-frame",
+        statState.current,
+        () => {
+          if (epoch !== roundEpoch) return;
+          statState.spinning = false;
+          statState.justSlammedStat = null;
+          render();
+        },
+        epoch
+      );
+    }, rawFx.isReducedMotion() ? 16 : 100);
   }
 }
 
-async function runStatTally(): Promise<void> {
+async function runStatTally(epoch: number): Promise<void> {
   statState.displayedScore = 0;
+  const stepMs = rawFx.isReducedMotion() ? 85 : 170;
+  const bonusMs = rawFx.isReducedMotion() ? 130 : 260;
 
   if (statState.pokeMode) {
     let superCount = 0;
@@ -659,7 +804,7 @@ async function runStatTally(): Promise<void> {
 
     for (let i = 0; i < POKE_STATS.length; i++) {
       const s = POKE_STATS[i];
-      if (activeMode !== "stat") return;
+      if (activeMode !== "stat" || epoch !== roundEpoch) return;
       const c = statState.assignedPoke[s.key];
       if (!c) continue;
       const { effective, matchup } = getPokeSlotEffective(c, s.key, statState.target);
@@ -671,8 +816,10 @@ async function runStatTally(): Promise<void> {
       statState.displayedScore += effective;
       sound.tally(i);
       render();
-      await sleep(170);
+      await sleep(stepMs);
     }
+
+    if (activeMode !== "stat" || epoch !== roundEpoch) return;
 
     const bonuses: string[] = [];
     if (superCount >= 3) {
@@ -695,22 +842,24 @@ async function runStatTally(): Promise<void> {
     if (bonuses.length > 0) {
       statState.synergyLabel = bonuses.join(" · ");
       fx.popWord(window.innerWidth * 0.5, window.innerHeight * 0.4, `⚡ BONUS +${statState.synergyBonus}!`, "#38bdf8", statState.synergyLabel);
-      await sleep(260);
+      await sleep(bonusMs);
     }
 
     statState.tallyActivePoke = null;
   } else {
     for (let i = 0; i < STATS.length; i++) {
       const s = STATS[i];
-      if (activeMode !== "stat") return;
+      if (activeMode !== "stat" || epoch !== roundEpoch) return;
       const c = statState.assigned[s.key];
       if (!c) continue;
       statState.tallyActiveStat = s.key;
       statState.displayedScore += c.stats[s.key];
       sound.tally(i);
       render();
-      await sleep(170);
+      await sleep(stepMs);
     }
+
+    if (activeMode !== "stat" || epoch !== roundEpoch) return;
 
     const uniCounts: Partial<Record<Universe, number>> = {};
     Object.values(statState.assigned).forEach((c) => {
@@ -728,11 +877,13 @@ async function runStatTally(): Promise<void> {
       statState.synergyLabel = `${UNIVERSE_META[synUni].label} x${uniCounts[synUni]} SYNERGY (+6)`;
       statState.displayedScore += 6;
       fx.popWord(window.innerWidth * 0.5, window.innerHeight * 0.4, "⚡ SYNERGY +6!", "#38bdf8", statState.synergyLabel);
-      await sleep(260);
+      await sleep(bonusMs);
     }
 
     statState.tallyActiveStat = null;
   }
+
+  if (activeMode !== "stat" || epoch !== roundEpoch) return;
 
   statState.tallying = false;
   statState.complete = true;
@@ -755,6 +906,8 @@ function renderStatMode(): void {
 
   const won = statState.displayedScore >= statState.targetThreat;
   const pokeMode = statState.pokeMode;
+  const enteringCls = statState.boardEntering ? "is-entering" : "";
+  statState.boardEntering = false;
 
   const renderSlotRow = (row: 1 | 2) => {
     if (pokeMode) {
@@ -765,13 +918,17 @@ function renderStatMode(): void {
           const lit = statState.tallyActivePoke === s.key ? "tally-lit" : "";
           const tierCls = c ? `slot-tier-${getCardTier(c.overall).id}` : "";
           const calc = c ? getPokeSlotEffective(c, s.key, statState.target) : null;
+          const slotAria = c && calc
+            ? `${s.label}: ${c.name}, ${calc.effective} points`
+            : `Place in ${s.label}`;
           return `
             <div class="stat-col">
-              <div class="stat-col-label" style="--stat-c:${s.color}">${s.short}</div>
+              <div class="stat-col-label stat-c-${s.key.toLowerCase()}">${s.short}</div>
               <button
                 type="button"
                 class="stat-slot ${c ? `filled ${tierCls}` : "open"} ${slam} ${lit}"
                 data-poke-slot="${s.key}"
+                aria-label="${escapeHTML(slotAria)}"
                 ${c || statState.spinning || statState.tallying || statState.complete ? "disabled" : ""}
               >
                 ${
@@ -795,13 +952,17 @@ function renderStatMode(): void {
         const slam = statState.justSlammedStat === s.key ? "slam" : "";
         const lit = statState.tallyActiveStat === s.key ? "tally-lit" : "";
         const tierCls = c ? `slot-tier-${getCardTier(c.overall).id}` : "";
+        const slotAria = c
+          ? `${s.label}: ${c.name}, ${c.stats[s.key]} points`
+          : `Place in ${s.label}`;
         return `
           <div class="stat-col">
-            <div class="stat-col-label" style="--stat-c:${s.color}">${s.short}</div>
+            <div class="stat-col-label stat-c-${s.key.toLowerCase()}">${s.short}</div>
             <button
               type="button"
               class="stat-slot ${c ? `filled ${tierCls}` : "open"} ${slam} ${lit}"
               data-stat-slot="${s.key}"
+              aria-label="${escapeHTML(slotAria)}"
               ${c || statState.spinning || statState.tallying || statState.complete ? "disabled" : ""}
             >
               ${
@@ -882,7 +1043,7 @@ function renderStatMode(): void {
       </div>`;
 
   stageMount.innerHTML = `
-    <section class="stat-game-v4" aria-label="${pokeMode ? "6-Stat Pokémon Boss Raid" : "7-Stat Roll"}">
+    <section class="stat-game-v4 ${enteringCls}" aria-label="${pokeMode ? "6-Stat Pokémon Boss Raid" : "7-Stat Roll"}">
       <div class="stat-top-bar">
         <div class="boss-compact">
           ${heroCardHTML(statState.target, {
@@ -912,15 +1073,21 @@ function renderStatMode(): void {
   `;
 
   stageMount.querySelectorAll<HTMLButtonElement>("[data-stat-slot]").forEach((btn) =>
-    btn.addEventListener("click", () => lockStatSlot(btn.dataset.statSlot as StatKey))
+    btn.addEventListener("click", () => {
+      const sk = btn.dataset.statSlot;
+      if (isStatKey(sk)) lockStatSlot(sk);
+    })
   );
   stageMount.querySelectorAll<HTMLButtonElement>("[data-poke-slot]").forEach((btn) =>
-    btn.addEventListener("click", () => lockPokeStatSlot(btn.dataset.pokeSlot as PokeStatKey))
+    btn.addEventListener("click", () => {
+      const pk = btn.dataset.pokeSlot;
+      if (isPokeStatKey(pk)) lockPokeStatSlot(pk);
+    })
   );
   stageMount.querySelectorAll<HTMLButtonElement>("[data-stat-diff]").forEach((btn) =>
     btn.addEventListener("click", () => {
-      const d = btn.dataset.statDiff as Difficulty;
-      if (d === settings.difficulty) return;
+      const d = btn.dataset.statDiff;
+      if (!isDifficulty(d) || d === settings.difficulty) return;
       settings.difficulty = d;
       saveSettings(settings);
       sound.click();
@@ -976,6 +1143,7 @@ interface KPGameState {
   clashPairs: KPPairResult[];
   complete: boolean;
   justSlammedIdx: number;
+  boardEntering: boolean;
 }
 
 function createFreshKPState(subMode: KPSubMode): KPGameState {
@@ -995,6 +1163,7 @@ function createFreshKPState(subMode: KPSubMode): KPGameState {
     clashPairs: [],
     complete: false,
     justSlammedIdx: -1,
+    boardEntering: true,
   };
 }
 
@@ -1008,10 +1177,22 @@ function startNewKPGame(subMode: KPSubMode): void {
 }
 
 function startKPRouletteLoop(): void {
-  if (kpAutoInterval !== null) window.clearInterval(kpAutoInterval);
+  if (kpAutoInterval !== null) {
+    window.clearInterval(kpAutoInterval);
+    kpAutoInterval = null;
+  }
+  const epoch = roundEpoch;
   const pool = getSelectedPool();
+  const intervalMs = rawFx.isReducedMotion() ? 360 : 95;
   kpAutoInterval = window.setInterval(() => {
-    if (activeMode !== "kp" || kpState.subMode !== "roulette" || kpState.complete || kpState.clashing || kpState.spinning) {
+    if (
+      epoch !== roundEpoch ||
+      activeMode !== "kp" ||
+      kpState.subMode !== "roulette" ||
+      kpState.complete ||
+      kpState.clashing ||
+      kpState.spinning
+    ) {
       return;
     }
     const rnd = pool[Math.floor(Math.random() * pool.length)];
@@ -1019,13 +1200,10 @@ function startKPRouletteLoop(): void {
     const img = document.getElementById("kp-roulette-img") as HTMLImageElement | null;
     const nameEl = document.getElementById("kp-roulette-name");
     const uniEl = document.getElementById("kp-roulette-uni");
-    if (img) {
-      img.src = rnd.portrait;
-      img.classList.toggle("is-pokemon", rnd.universe === "POKEMON");
-    }
+    updatePortraitImgEl(img, rnd);
     if (nameEl) nameEl.textContent = rnd.name;
     updateUniBadgeEl(uniEl, rnd);
-  }, 95);
+  }, intervalMs);
 }
 
 function pickUniqueKPChar(): Character {
@@ -1125,6 +1303,7 @@ function computeKPTotalScore(): {
 }
 
 function finishKPByMode(): void {
+  const epoch = roundEpoch;
   if (kpAutoInterval !== null) {
     window.clearInterval(kpAutoInterval);
     kpAutoInterval = null;
@@ -1155,8 +1334,11 @@ function finishKPByMode(): void {
   render();
 
   const allPairs = computeKPPairs();
+  const initialDelay = rawFx.isReducedMotion() ? 120 : 380;
+  const pairDelay = rawFx.isReducedMotion() ? 220 : 720;
+
   const stepPair = (i: number) => {
-    if (activeMode !== "kp") return;
+    if (activeMode !== "kp" || epoch !== roundEpoch) return;
     const pair = allPairs[i];
     kpState.clashPairs.push(pair);
     sound.lock(pair.protectedWon);
@@ -1174,7 +1356,7 @@ function finishKPByMode(): void {
     render();
 
     if (i < 4) {
-      kpClashTimer = window.setTimeout(() => stepPair(i + 1), 720);
+      kpClashTimer = window.setTimeout(() => stepPair(i + 1), pairDelay);
     } else {
       kpState.clashing = false;
       kpState.complete = true;
@@ -1192,7 +1374,7 @@ function finishKPByMode(): void {
     }
   };
 
-  kpClashTimer = window.setTimeout(() => stepPair(0), 380);
+  kpClashTimer = window.setTimeout(() => stepPair(0), initialDelay);
 }
 
 function lockNextKPRoulette(): void {
@@ -1216,18 +1398,32 @@ function lockNextKPRoulette(): void {
 
 async function runKPAutoFilter(): Promise<void> {
   if (kpState.autoRunning || kpState.complete || kpState.clashing) return;
+  const epoch = roundEpoch;
+  const stepMs = rawFx.isReducedMotion() ? 160 : 320;
   kpState.autoRunning = true;
   render();
-  while (kpState.autoRunning && !kpState.complete && !kpState.clashing && activeMode === "kp") {
+  while (
+    epoch === roundEpoch &&
+    kpState.autoRunning &&
+    !kpState.complete &&
+    !kpState.clashing &&
+    activeMode === "kp"
+  ) {
     lockNextKPRoulette();
     if (kpState.nextIdx >= 10) break;
-    await sleep(320);
+    await sleep(stepMs);
   }
-  kpState.autoRunning = false;
+  if (epoch === roundEpoch) {
+    kpState.autoRunning = false;
+  }
 }
 
 function lockBlindKPSlot(idx: number): void {
   if (kpState.complete || kpState.clashing || kpState.spinning || kpState.slots[idx]) return;
+  const epoch = roundEpoch;
+  const fromEl = document.getElementById("kp-roulette-frame");
+  const toEl = document.querySelector<HTMLElement>(`[data-kp-slot="${idx}"]`);
+  flyCardTo(fromEl, toEl, kpState.current);
   kpState.slots[idx] = kpState.current;
   kpState.justSlammedIdx = idx;
   sound.lock(false);
@@ -1238,22 +1434,40 @@ function lockBlindKPSlot(idx: number): void {
     kpState.current = pickUniqueKPChar();
     kpState.spinning = true;
     render();
-    window.setTimeout(() => {
-      if (activeMode !== "kp") return;
-      runCardSpin("kp-roulette-img", "kp-roulette-name", "kp-roulette-uni", "kp-roulette-frame", kpState.current, () => {
-        kpState.spinning = false;
-        render();
-      });
-    }, 80);
+    delayedSpinTimer = window.setTimeout(() => {
+      delayedSpinTimer = null;
+      if (activeMode !== "kp" || epoch !== roundEpoch) return;
+      runCardSpin(
+        "kp-roulette-img",
+        "kp-roulette-name",
+        "kp-roulette-uni",
+        "kp-roulette-frame",
+        kpState.current,
+        () => {
+          if (epoch !== roundEpoch) return;
+          kpState.spinning = false;
+          kpState.justSlammedIdx = -1;
+          render();
+        },
+        epoch
+      );
+    }, rawFx.isReducedMotion() ? 16 : 80);
   }
 }
 
 function renderKPMode(): void {
+  const enteringCls = kpState.boardEntering ? "is-entering" : "";
+  kpState.boardEntering = false;
+
   const renderSlot = (idx: number, side: "kill" | "protect") => {
     const c = kpState.slots[idx];
     const isActive = kpState.subMode === "roulette" && !kpState.complete && !kpState.clashing && kpState.nextIdx === idx;
     const pickable = kpState.subMode === "blind" && !c && !kpState.spinning && !kpState.complete && !kpState.clashing;
     const slam = kpState.justSlammedIdx === idx ? "slam" : "";
+    const sideLabel = side === "kill" ? "Kill Me" : "Protect Me";
+    const slotAria = c
+      ? `Slot ${idx + 1} (${sideLabel}): ${c.name}`
+      : `Slot ${idx + 1} (${sideLabel})`;
     return `
       <div class="kp-slot-row">
         <span class="kp-num ${side}">${idx + 1}</span>
@@ -1261,6 +1475,7 @@ function renderKPMode(): void {
           type="button"
           class="kp-slot ${c ? "filled" : ""} ${isActive ? "active-target" : ""} ${pickable ? "pickable" : ""} ${slam}"
           data-kp-slot="${idx}"
+          aria-label="${escapeHTML(slotAria)}"
           ${pickable ? "" : "disabled"}
         >
           ${c ? portraitImgHTML(c) : `<span class="kp-slot-num-inside">${idx + 1}</span>`}
@@ -1271,13 +1486,17 @@ function renderKPMode(): void {
 
   const ladderHTML = `
     <div class="kp-ladder">
-      ${[0, 1, 2, 3, 4].map((i) => renderSlot(i, "kill")).join("")}
+      <div class="kp-group kp-group-kill">
+        ${[0, 1, 2, 3, 4].map((i) => renderSlot(i, "kill")).join("")}
+      </div>
       <div class="kp-divider">
         <div class="kp-divider-top">💀 TRYING TO KILL YOU</div>
         <div class="kp-divider-beam"></div>
         <div class="kp-divider-bot">🛡️ PROTECTING YOU</div>
       </div>
-      ${[5, 6, 7, 8, 9].map((i) => renderSlot(i, "protect")).join("")}
+      <div class="kp-group kp-group-protect">
+        ${[5, 6, 7, 8, 9].map((i) => renderSlot(i, "protect")).join("")}
+      </div>
     </div>`;
 
   const verdictToggleHTML = `
@@ -1301,12 +1520,12 @@ function renderKPMode(): void {
           ${typeNote ? `<div class="outcome-sub">${typeNote}</div>` : ""}
           <div class="kp-clash-meter">
             <div class="kp-bar-nums">
-              <span style="color:#fca5a5">💀 KILLERS: ${killTotal}</span>
-              <span style="color:#7dd3fc">🛡️ PROTECTORS: ${protTotal}</span>
+              <span class="kp-bar-num-kill">💀 KILLERS: ${killTotal}</span>
+              <span class="kp-bar-num-protect">🛡️ PROTECTORS: ${protTotal}</span>
             </div>
             <div class="kp-bar-track">
-              <div class="kp-bar-kill" style="inline-size:${killPct}%"></div>
-              <div class="kp-bar-protect" style="inline-size:${protPct}%"></div>
+              <div class="kp-bar-kill" data-bar-pct="${killPct}"></div>
+              <div class="kp-bar-protect" data-bar-pct="${protPct}"></div>
             </div>
           </div>
           <div class="kp-mvp-row">
@@ -1409,22 +1628,26 @@ function renderKPMode(): void {
   }
 
   stageMount.innerHTML = `
-    <section class="kp-game" aria-label="Kill or Protect">
+    <section class="kp-game ${enteringCls}" aria-label="Kill or Protect">
       ${ladderHTML}
       <div class="kp-stage">${rightHTML}</div>
     </section>
   `;
 
+  applyDataBarWidths(stageMount);
+
   stageMount.querySelectorAll<HTMLButtonElement>("[data-kp-sub]").forEach((b) =>
     b.addEventListener("click", () => {
+      const sub = b.dataset.kpSub;
+      if (!isKPSubMode(sub)) return;
       sound.click();
-      startNewKPGame(b.dataset.kpSub as KPSubMode);
+      startNewKPGame(sub);
     })
   );
   stageMount.querySelectorAll<HTMLButtonElement>("[data-kp-verdict]").forEach((b) =>
     b.addEventListener("click", () => {
-      const m = b.dataset.kpVerdict as KPVerdictMode;
-      if (m === settings.kpVerdictMode) return;
+      const m = b.dataset.kpVerdict;
+      if (!isKPVerdictMode(m) || m === settings.kpVerdictMode) return;
       settings.kpVerdictMode = m;
       saveSettings(settings);
       sound.click();
@@ -1434,13 +1657,28 @@ function renderKPMode(): void {
   );
   stageMount.querySelectorAll<HTMLButtonElement>("[data-kp-slot]").forEach((b) =>
     b.addEventListener("click", () => {
-      if (kpState.subMode === "blind") lockBlindKPSlot(Number(b.dataset.kpSlot));
+      const idx = parseSlotIndex(b.dataset.kpSlot, 10);
+      if (kpState.subMode === "blind" && idx !== null) lockBlindKPSlot(idx);
     })
   );
   document.getElementById("kpLockBtn")?.addEventListener("click", lockNextKPRoulette);
-  document.getElementById("kp-roulette-frame")?.addEventListener("click", () => {
-    if (kpState.subMode === "roulette" && !kpState.autoRunning) lockNextKPRoulette();
-  });
+  const rouletteFrame = document.getElementById("kp-roulette-frame");
+  if (rouletteFrame) {
+    if (kpState.subMode === "roulette") {
+      rouletteFrame.setAttribute("tabindex", "0");
+      rouletteFrame.setAttribute("role", "button");
+      rouletteFrame.setAttribute("aria-label", `Lock current hero into slot ${kpState.nextIdx + 1}`);
+    }
+    rouletteFrame.addEventListener("click", () => {
+      if (kpState.subMode === "roulette" && !kpState.autoRunning) lockNextKPRoulette();
+    });
+    rouletteFrame.addEventListener("keydown", (e) => {
+      if (kpState.subMode === "roulette" && !kpState.autoRunning && (e.key === "Enter" || e.key === " ")) {
+        e.preventDefault();
+        lockNextKPRoulette();
+      }
+    });
+  }
   document.getElementById("kpAutoBtn")?.addEventListener("click", () => void runKPAutoFilter());
   document.getElementById("kpPlayAgainBtn")?.addEventListener("click", () => {
     sound.reroll();
@@ -1505,14 +1743,24 @@ let rankState: RankGameState = createFreshRankState(false);
 
 function startNewRankGame(isStatMode: boolean, animate = true): void {
   stopAllTimers();
+  const epoch = roundEpoch;
   rankState = createFreshRankState(isStatMode);
   if (animate) {
     rankState.spinning = true;
     render();
-    runCardSpin("rank-draw-img", "rank-draw-name", "rank-draw-uni", "rank-draw-frame", rankState.current, () => {
-      rankState.spinning = false;
-      render();
-    });
+    runCardSpin(
+      "rank-draw-img",
+      "rank-draw-name",
+      "rank-draw-uni",
+      "rank-draw-frame",
+      rankState.current,
+      () => {
+        if (epoch !== roundEpoch) return;
+        rankState.spinning = false;
+        render();
+      },
+      epoch
+    );
   } else {
     render();
   }
@@ -1545,6 +1793,7 @@ function computeRankAccuracy(st: RankGameState): { accuracy: number; trueRankMap
 
 function placeBlindRank(idx: number): void {
   if (rankState.spinning || rankState.complete || rankState.slots[idx]) return;
+  const epoch = roundEpoch;
   const char = rankState.current;
   const fromEl = document.getElementById("rank-draw-frame");
   const toEl = document.querySelector<HTMLElement>(`[data-rank-slot="${idx}"]`);
@@ -1574,19 +1823,30 @@ function placeBlindRank(idx: number): void {
     rankState.current = next;
     rankState.spinning = true;
     render();
-    window.setTimeout(() => {
-      if (activeMode !== "rank" && activeMode !== "statrank") return;
-      runCardSpin("rank-draw-img", "rank-draw-name", "rank-draw-uni", "rank-draw-frame", next, () => {
-        rankState.spinning = false;
-        rankState.justSlammedIdx = -1;
-        render();
-      });
-    }, 90);
+    delayedSpinTimer = window.setTimeout(() => {
+      delayedSpinTimer = null;
+      if ((activeMode !== "rank" && activeMode !== "statrank") || epoch !== roundEpoch) return;
+      runCardSpin(
+        "rank-draw-img",
+        "rank-draw-name",
+        "rank-draw-uni",
+        "rank-draw-frame",
+        next,
+        () => {
+          if (epoch !== roundEpoch) return;
+          rankState.spinning = false;
+          rankState.justSlammedIdx = -1;
+          render();
+        },
+        epoch
+      );
+    }, rawFx.isReducedMotion() ? 16 : 90);
   }
 }
 
 function skipRankCard(): void {
   if (rankState.spinning || rankState.complete || rankState.skipsLeft <= 0) return;
+  const epoch = roundEpoch;
   rankState.skipsLeft--;
   const next = rankState.deck.pop()!;
   rollHolo(next);
@@ -1594,10 +1854,19 @@ function skipRankCard(): void {
   rankState.spinning = true;
   sound.reroll();
   render();
-  runCardSpin("rank-draw-img", "rank-draw-name", "rank-draw-uni", "rank-draw-frame", next, () => {
-    rankState.spinning = false;
-    render();
-  });
+  runCardSpin(
+    "rank-draw-img",
+    "rank-draw-name",
+    "rank-draw-uni",
+    "rank-draw-frame",
+    next,
+    () => {
+      if (epoch !== roundEpoch) return;
+      rankState.spinning = false;
+      render();
+    },
+    epoch
+  );
 }
 
 function renderRankMode(): void {
@@ -1662,13 +1931,13 @@ function renderRankMode(): void {
       ? `<div class="statrank-pills" role="group" aria-label="Select Pokémon base stat">
           ${POKE_STATS.map(
             (st) =>
-              `<button type="button" class="sr-pill" data-sr-poke-stat="${st.key}" aria-pressed="${rankState.pokeStatKey === st.key}" style="--sr-c:${st.color}">${st.short}</button>`
+              `<button type="button" class="sr-pill stat-c-${st.key.toLowerCase()}" data-sr-poke-stat="${st.key}" aria-pressed="${rankState.pokeStatKey === st.key}">${st.short}</button>`
           ).join("")}
         </div>`
       : `<div class="statrank-pills" role="group" aria-label="Select ranking stat">
           ${STATS.map(
             (st) =>
-              `<button type="button" class="sr-pill" data-sr-stat="${st.key}" aria-pressed="${rankState.statKey === st.key}" style="--sr-c:${st.color}">${st.short}</button>`
+              `<button type="button" class="sr-pill stat-c-${st.key.toLowerCase()}" data-sr-stat="${st.key}" aria-pressed="${rankState.statKey === st.key}">${st.short}</button>`
           ).join("")}
         </div>`
     : "";
@@ -1729,12 +1998,16 @@ function renderRankMode(): void {
   `;
 
   stageMount.querySelectorAll<HTMLButtonElement>("[data-rank-slot]").forEach((btn) =>
-    btn.addEventListener("click", () => placeBlindRank(Number(btn.dataset.rankSlot)))
+    btn.addEventListener("click", () => {
+      const idx = parseSlotIndex(btn.dataset.rankSlot, rankState.size);
+      if (idx !== null) placeBlindRank(idx);
+    })
   );
   stageMount.querySelectorAll<HTMLButtonElement>("[data-rank-size]").forEach((btn) =>
     btn.addEventListener("click", () => {
-      const sz = Number(btn.dataset.rankSize) as 5 | 10;
-      if (sz === settings.rankSize) return;
+      const raw = btn.dataset.rankSize;
+      const sz = raw === "5" ? 5 : raw === "10" ? 10 : null;
+      if (sz === null || sz === settings.rankSize) return;
       settings.rankSize = sz;
       saveSettings(settings);
       sound.click();
@@ -1751,8 +2024,8 @@ function renderRankMode(): void {
   });
   stageMount.querySelectorAll<HTMLButtonElement>("[data-sr-stat]").forEach((btn) =>
     btn.addEventListener("click", () => {
-      const sk = btn.dataset.srStat as StatKey;
-      if (sk === settings.statRankStat) return;
+      const sk = btn.dataset.srStat;
+      if (!isStatKey(sk) || sk === settings.statRankStat) return;
       settings.statRankStat = sk;
       saveSettings(settings);
       sound.click();
@@ -1762,8 +2035,8 @@ function renderRankMode(): void {
   );
   stageMount.querySelectorAll<HTMLButtonElement>("[data-sr-poke-stat]").forEach((btn) =>
     btn.addEventListener("click", () => {
-      const pk = btn.dataset.srPokeStat as PokeStatKey;
-      if (pk === settings.pokeStatRankStat) return;
+      const pk = btn.dataset.srPokeStat;
+      if (!isPokeStatKey(pk) || pk === settings.pokeStatRankStat) return;
       settings.pokeStatRankStat = pk;
       saveSettings(settings);
       sound.click();

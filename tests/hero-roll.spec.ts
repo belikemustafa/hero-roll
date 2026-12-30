@@ -1,0 +1,307 @@
+import { expect, test, type Page } from "@playwright/test";
+import { buildContentSecurityPolicy } from "../worker/index";
+
+const STAT_KEYS = [
+  "STRENGTH",
+  "SPEED",
+  "MAGIC",
+  "COMBAT",
+  "TECH",
+  "INTELLIGENCE",
+  "POWER",
+] as const;
+
+// Minimal valid 1x1 transparent PNG for deterministic offline sprite stubs
+const STUB_PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+interface GuardState {
+  consoleErrors: string[];
+  pageErrors: string[];
+  cspViolations: string[];
+}
+
+async function setupDeterministicHardenedPage(page: Page): Promise<GuardState> {
+  const guards: GuardState = {
+    consoleErrors: [],
+    pageErrors: [],
+    cspViolations: [],
+  };
+
+  page.on("pageerror", (err) => {
+    guards.pageErrors.push(err.message);
+  });
+
+  page.on("console", (msg) => {
+    if (msg.type() === "error") {
+      guards.consoleErrors.push(msg.text());
+    }
+  });
+
+  await page.addInitScript(() => {
+    const violations: string[] = [];
+    (window as unknown as { __cspViolations: string[] }).__cspViolations = violations;
+    document.addEventListener("securitypolicyviolation", (event) => {
+      violations.push(`${event.violatedDirective} -> ${event.blockedURI || "inline"}`);
+    });
+  });
+
+  // Stub external fonts and Pokémon CDN sprites so tests are 100% deterministic offline
+  await page.route(/^https:\/\/fonts\.googleapis\.com\/.*/i, (route) =>
+    route.fulfill({ status: 200, contentType: "text/css", body: "" }),
+  );
+  await page.route(/^https:\/\/fonts\.gstatic\.com\/.*/i, (route) =>
+    route.fulfill({ status: 200, contentType: "font/woff2", body: Buffer.alloc(0) }),
+  );
+  await page.route(/^https:\/\/(cdn\.jsdelivr\.net|raw\.githubusercontent\.com)\/.*/i, (route) =>
+    route.fulfill({ status: 200, contentType: "image/png", body: STUB_PNG }),
+  );
+
+  // Inject the exact production CSP (HTTP variant for localhost preview) on document responses
+  await page.route("http://127.0.0.1:4173/", async (route) => {
+    const response = await route.fetch();
+    const headers = {
+      ...response.headers(),
+      "content-security-policy": buildContentSecurityPolicy(false),
+    };
+    await route.fulfill({ response, headers });
+  });
+
+  return guards;
+}
+
+async function assertNoGuardsTripped(page: Page, guards: GuardState): Promise<void> {
+  const domCspViolations = await page.evaluate(
+    () => (window as unknown as { __cspViolations?: string[] }).__cspViolations ?? [],
+  );
+  guards.cspViolations.push(...domCspViolations);
+  expect(guards.pageErrors, "Expected zero uncaught page errors").toEqual([]);
+  expect(guards.consoleErrors, "Expected zero console errors").toEqual([]);
+  expect(guards.cspViolations, "Expected zero CSP violations under strict zero-unsafe-inline policy").toEqual([]);
+}
+
+async function assertNoViewportOverflow(page: Page): Promise<void> {
+  const metrics = await page.evaluate(() => ({
+    docScrollWidth: document.documentElement.scrollWidth,
+    docClientWidth: document.documentElement.clientWidth,
+    docScrollHeight: document.documentElement.scrollHeight,
+    docClientHeight: document.documentElement.clientHeight,
+  }));
+  expect(metrics.docScrollWidth).toBeLessThanOrEqual(metrics.docClientWidth + 1);
+  expect(metrics.docScrollHeight).toBeLessThanOrEqual(metrics.docClientHeight + 1);
+}
+
+test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
+  test("7-Stat Roll full round: reroll, fill all 7 stat slots, tally outcome, play again", async ({
+    page,
+  }) => {
+    const guards = await setupDeterministicHardenedPage(page);
+    await page.goto("/");
+
+    await expect(page.locator(".stat-game-v4")).toBeVisible();
+    await assertNoViewportOverflow(page);
+
+    // Reroll once and verify button decrements and disables
+    const rerollBtn = page.locator("#statRerollBtn");
+    await expect(rerollBtn).toBeEnabled();
+    await expect(rerollBtn).toContainText("(1)");
+    await rerollBtn.click();
+    await expect(rerollBtn).toContainText("(0)");
+    await expect(rerollBtn).toBeDisabled();
+
+    // Fill all 7 stat slots waiting cleanly for each card spin to settle
+    for (const statKey of STAT_KEYS) {
+      const slot = page.locator(`[data-stat-slot="${statKey}"]`);
+      await expect(slot).toBeEnabled({ timeout: 10_000 });
+      await slot.click();
+      await expect(slot).toHaveClass(/filled/);
+    }
+
+    // Verify tally completes and outcome banner renders
+    const outcomeBanner = page.locator(".outcome-banner");
+    await expect(outcomeBanner).toBeVisible({ timeout: 15_000 });
+    await expect(outcomeBanner.locator(".outcome-word")).toContainText(/VICTORY!|DEFEATED!/);
+    await assertNoViewportOverflow(page);
+
+    // Play Again resets board cleanly
+    await page.locator("#statPlayAgain").click();
+    await expect(page.locator(".stat-slot.open")).toHaveCount(7);
+    await expect(page.locator("#statRerollBtn")).toBeEnabled({ timeout: 10_000 });
+    await expect(page.locator("#statRerollBtn")).toContainText("(1)");
+
+    await assertNoGuardsTripped(page, guards);
+  });
+
+  test("1–10 Kill Me / Protect Me — Roulette (1→10) + 1v1 Knockout Clash", async ({ page }) => {
+    const guards = await setupDeterministicHardenedPage(page);
+    await page.goto("/");
+
+    await page.locator('[data-mode="kp"]').click();
+    await expect(page.locator(".kp-game")).toBeVisible();
+    await assertNoViewportOverflow(page);
+
+    // Verify 5 Kill slots + 5 Protect slots in separate groups
+    await expect(page.locator(".kp-group-kill .kp-slot")).toHaveCount(5);
+    await expect(page.locator(".kp-group-protect .kp-slot")).toHaveCount(5);
+    await expect(page.locator('[data-kp-sub="roulette"]')).toHaveAttribute("aria-pressed", "true");
+    await expect(page.locator('[data-kp-verdict="knockout"]')).toHaveAttribute("aria-pressed", "true");
+
+    // Lock slot #1 via keyboard Enter on roulette frame (accessibility check)
+    const rouletteFrame = page.locator("#kp-roulette-frame");
+    await rouletteFrame.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.locator('[data-kp-slot="0"]')).toHaveClass(/filled/);
+
+    // Lock remaining slots 2..10 via Lock button
+    const lockBtn = page.locator("#kpLockBtn");
+    for (let slotNum = 2; slotNum <= 10; slotNum++) {
+      await expect(lockBtn).toContainText(`LOCK #${slotNum}!`);
+      await lockBtn.click();
+      await expect(page.locator(`[data-kp-slot="${slotNum - 1}"]`)).toHaveClass(/filled/);
+    }
+
+    // Wait for all 5 knockout clash pairs to resolve and final verdict to render
+    await expect(page.locator(".kp-clash-panel")).toBeVisible();
+    await expect(page.locator(".kp-pair-row:not(.waiting)")).toHaveCount(5, { timeout: 15_000 });
+    await expect(page.locator(".kp-final-verdict")).toContainText(/YOU SURVIVED!|ELIMINATED!/);
+    await assertNoViewportOverflow(page);
+
+    // Play Again resets ladder back to 10 empty slots
+    await page.locator("#kpPlayAgainBtn").click();
+    await expect(page.locator(".kp-slot.filled")).toHaveCount(0);
+    await expect(page.locator("#kpLockBtn")).toContainText("LOCK #1!");
+
+    await assertNoGuardsTripped(page, guards);
+  });
+
+  test("1–10 Kill Me / Protect Me — Blind Pick out-of-order + Total Score meter", async ({
+    page,
+  }) => {
+    const guards = await setupDeterministicHardenedPage(page);
+    await page.goto("/");
+
+    await page.locator('[data-mode="kp"]').click();
+    await expect(page.locator(".kp-game")).toBeVisible();
+
+    // Switch to Blind Pick + Total Score verdict
+    await page.locator('[data-kp-sub="blind"]').click();
+    await expect(page.locator('[data-kp-sub="blind"]')).toHaveAttribute("aria-pressed", "true");
+    await page.locator('[data-kp-verdict="total"]').click();
+    await expect(page.locator('[data-kp-verdict="total"]')).toHaveAttribute("aria-pressed", "true");
+
+    // Pick all 10 slots out-of-order
+    const order = [9, 0, 5, 4, 7, 2, 8, 1, 6, 3];
+    for (const idx of order) {
+      const slot = page.locator(`[data-kp-slot="${idx}"]`);
+      await expect(slot).toBeEnabled({ timeout: 10_000 });
+      await slot.click();
+      await expect(slot).toHaveClass(/filled/);
+    }
+
+    // Verify Total Score verdict box & CSSOM-hydrated clash meter widths (zero inline style attr)
+    const verdictBox = page.locator(".kp-verdict-box");
+    await expect(verdictBox).toBeVisible({ timeout: 10_000 });
+    await expect(verdictBox.locator(".outcome-word")).toContainText(/YOU SURVIVED!|ELIMINATED!/);
+    await expect(verdictBox.locator(".kp-mvp-pill")).toHaveCount(2);
+
+    const barSizes = await page.evaluate(() => {
+      const kill = document.querySelector<HTMLElement>(".kp-bar-kill");
+      const prot = document.querySelector<HTMLElement>(".kp-bar-protect");
+      return {
+        killInline: kill?.style.inlineSize ?? "",
+        protInline: prot?.style.inlineSize ?? "",
+      };
+    });
+    expect(barSizes.killInline).toMatch(/^\d+(\.\d+)?%$/);
+    expect(barSizes.protInline).toMatch(/^\d+(\.\d+)?%$/);
+    await assertNoViewportOverflow(page);
+
+    await assertNoGuardsTripped(page, guards);
+  });
+
+  test("prefers-reduced-motion: suppresses spatial animations while keeping cards visible and playable", async ({
+    page,
+  }) => {
+    const guards = await setupDeterministicHardenedPage(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.goto("/");
+
+    await expect(page.locator(".stat-game-v4")).toBeVisible();
+
+    const statMotion = await page.evaluate(() => {
+      const card = document.querySelector<HTMLElement>("#stat-draw-frame");
+      const slot = document.querySelector<HTMLElement>('[data-stat-slot="STRENGTH"]');
+      return {
+        cardAnim: card ? getComputedStyle(card).animationName : null,
+        cardOpacity: card ? getComputedStyle(card).opacity : null,
+        slotOpacity: slot ? getComputedStyle(slot).opacity : null,
+      };
+    });
+    expect(statMotion.cardAnim).toBe("none");
+    expect(statMotion.cardOpacity).toBe("1");
+    expect(statMotion.slotOpacity).toBe("1");
+
+    // Lock one 7-Stat slot and confirm reduced-motion reveal settles quickly
+    await page.locator('[data-stat-slot="STRENGTH"]').click();
+    await expect(page.locator('[data-stat-slot="STRENGTH"]')).toHaveClass(/filled/);
+    await expect(page.locator('[data-stat-slot="SPEED"]')).toBeEnabled({ timeout: 5_000 });
+
+    // Switch to Kill / Protect and verify target slot has no infinite pulse animation
+    await page.locator('[data-mode="kp"]').click();
+    await expect(page.locator(".kp-game")).toBeVisible();
+
+    const kpMotion = await page.evaluate(() => {
+      const target = document.querySelector<HTMLElement>(".kp-slot.active-target");
+      const frame = document.querySelector<HTMLElement>("#kp-roulette-frame");
+      return {
+        targetAnim: target ? getComputedStyle(target).animationName : null,
+        frameAnim: frame ? getComputedStyle(frame).animationName : null,
+        frameOpacity: frame ? getComputedStyle(frame).opacity : null,
+      };
+    });
+    expect(kpMotion.targetAnim).toBe("none");
+    expect(kpMotion.frameAnim).toBe("none");
+    expect(kpMotion.frameOpacity).toBe("1");
+
+    await page.locator("#kpLockBtn").click();
+    await expect(page.locator('[data-kp-slot="0"]')).toHaveClass(/filled/);
+
+    await assertNoGuardsTripped(page, guards);
+  });
+
+  test("client storage hardening sanitizes poisoned records and prevents prototype pollution", async ({
+    page,
+  }) => {
+    const guards = await setupDeterministicHardenedPage(page);
+
+    await page.addInitScript(() => {
+      localStorage.setItem(
+        "heroroll_records_v5",
+        '{"fraudBest":-999,"rankBestStreak":1e30,"dailyCompleted":{"__proto__":{"polluted":"yes"},"bad-key":"x","2026-12-30":"ok"}}',
+      );
+      localStorage.setItem(
+        "heroroll_settings_v5",
+        '{"difficulty":"INVALID","kpVerdictMode":"bogus","selectedUniverses":["HACKED","MARVEL","MARVEL"]}',
+      );
+    });
+
+    await page.goto("/");
+    await expect(page.locator(".stat-game-v4")).toBeVisible();
+
+    const prototypePolluted = await page.evaluate(
+      () => ({} as Record<string, unknown>).polluted !== undefined,
+    );
+    expect(prototypePolluted).toBe(false);
+
+    // Open Settings modal and check sanitized Spot the Fraud record is 0 (not -999)
+    await page.locator("#settingsBtn").click();
+    const settingsDialog = page.locator("#settings-dialog");
+    await expect(settingsDialog).toBeVisible();
+    await expect(settingsDialog.locator(".records-strip")).toContainText("0");
+    await expect(settingsDialog.locator(".records-strip")).not.toContainText("-999");
+
+    await assertNoGuardsTripped(page, guards);
+  });
+});

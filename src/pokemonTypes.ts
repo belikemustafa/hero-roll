@@ -214,12 +214,23 @@ export function getDefenseProfile(defTypes: readonly PokemonType[]): DefenseProf
 
 export function typePillHTML(t: PokemonType, compact = false): string {
   const m = POKE_TYPE_META[t];
-  return `<span class="poke-type-pill${compact ? " compact" : ""}" style="--pt-bg:${m.bg};--pt-fg:${m.fg}">${compact ? m.short : `${m.icon} ${m.label}`}</span>`;
+  return `<span class="poke-type-pill pt-${t}${compact ? " compact" : ""}">${compact ? m.short : `${m.icon} ${m.label}`}</span>`;
 }
 
 export function typeBadgesHTML(types?: readonly PokemonType[], compact = false): string {
   if (!types?.length) return "";
   return types.map((t) => typePillHTML(t, compact)).join("");
+}
+
+export function createTypeBadgeNodes(types?: readonly PokemonType[], compact = false): HTMLSpanElement[] {
+  if (!types?.length) return [];
+  return types.map((t) => {
+    const m = POKE_TYPE_META[t];
+    const span = document.createElement("span");
+    span.className = `poke-type-pill pt-${t}${compact ? " compact" : ""}`;
+    span.textContent = compact ? m.short : `${m.icon} ${m.label}`;
+    return span;
+  });
 }
 
 export function effPillHTML(m: PokemonMatchup, verbose = false): string {

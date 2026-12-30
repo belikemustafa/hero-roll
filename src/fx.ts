@@ -28,38 +28,79 @@ interface AmbientSpark {
 
 const COMIC_COLORS = ["#facc15", "#ef4444", "#38bdf8", "#fb923c", "#ffffff", "#a855f7"];
 
+const HEX_COLOR_RE = /^#[0-9a-f]{3,8}$/i;
+
+function safeHexColor(color: string, fallback = "#facc15"): string {
+  return HEX_COLOR_RE.test(color) ? color : fallback;
+}
+
+function isSafeImageSrc(src: string): boolean {
+  if (src.startsWith("/") && !src.startsWith("//")) return true;
+  return (
+    src.startsWith("https://cdn.jsdelivr.net/gh/PokeAPI/sprites@master/") ||
+    src.startsWith("https://raw.githubusercontent.com/PokeAPI/sprites/master/")
+  );
+}
+
 export class ComicFXEngine {
   private bgCanvas: HTMLCanvasElement;
   private fxCanvas: HTMLCanvasElement;
-  private bgCtx: CanvasRenderingContext2D;
-  private fxCtx: CanvasRenderingContext2D;
+  private bgCtx: CanvasRenderingContext2D | null;
+  private fxCtx: CanvasRenderingContext2D | null;
   private particles: Particle[] = [];
   private sparks: AmbientSpark[] = [];
   private rafId = 0;
+  private running = false;
   private angle = 0;
   private speedBoost = 0;
   private accent = "#facc15";
-  private reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  private reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  private reducedMotion = this.reducedMotionQuery.matches;
   private width = window.innerWidth;
   private height = window.innerHeight;
   private dpr = Math.min(window.devicePixelRatio || 1, 2);
+  private readonly onResize = () => this.resize();
+  private readonly onMotionPreferenceChange = (event: MediaQueryListEvent) => {
+    this.reducedMotion = event.matches;
+    if (this.reducedMotion) {
+      this.stopLoop();
+      this.particles = [];
+      this.fxCtx?.clearRect(0, 0, this.width, this.height);
+      this.drawBackground(0, performance.now());
+    } else {
+      this.start();
+    }
+  };
 
   constructor(bgCanvas: HTMLCanvasElement, fxCanvas: HTMLCanvasElement) {
     this.bgCanvas = bgCanvas;
     this.fxCanvas = fxCanvas;
-    this.bgCtx = bgCanvas.getContext("2d")!;
-    this.fxCtx = fxCanvas.getContext("2d")!;
+    this.bgCtx = bgCanvas.getContext("2d");
+    this.fxCtx = fxCanvas.getContext("2d");
     this.resize();
     this.seedAmbient();
-    window.addEventListener("resize", () => this.resize(), { passive: true });
-    this.start();
+    window.addEventListener("resize", this.onResize, { passive: true });
+    this.reducedMotionQuery.addEventListener("change", this.onMotionPreferenceChange);
+    if (this.reducedMotion) {
+      this.drawBackground(0, performance.now());
+    } else {
+      this.start();
+    }
+  }
+
+  isReducedMotion(): boolean {
+    return this.reducedMotion;
   }
 
   setAccent(hex: string): void {
-    this.accent = hex;
+    this.accent = safeHexColor(hex);
+    if (this.reducedMotion) {
+      this.drawBackground(0, performance.now());
+    }
   }
 
   boostSpeed(amount = 0.08): void {
+    if (this.reducedMotion) return;
     this.speedBoost = Math.min(0.16, this.speedBoost + amount);
   }
 
@@ -73,8 +114,11 @@ export class ComicFXEngine {
       c.style.width = `${this.width}px`;
       c.style.height = `${this.height}px`;
     }
-    this.bgCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-    this.fxCtx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.bgCtx?.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    this.fxCtx?.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    if (this.reducedMotion) {
+      this.drawBackground(0, performance.now());
+    }
   }
 
   private seedAmbient(): void {
@@ -90,8 +134,15 @@ export class ComicFXEngine {
   }
 
   private start(): void {
+    if (this.running) return;
+    this.running = true;
     let last = performance.now();
     const loop = (now: number) => {
+      if (!this.running || this.reducedMotion) {
+        this.running = false;
+        this.rafId = 0;
+        return;
+      }
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       this.drawBackground(dt, now);
@@ -101,12 +152,23 @@ export class ComicFXEngine {
     this.rafId = requestAnimationFrame(loop);
   }
 
+  private stopLoop(): void {
+    this.running = false;
+    if (this.rafId) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    }
+  }
+
   destroy(): void {
-    cancelAnimationFrame(this.rafId);
+    this.stopLoop();
+    window.removeEventListener("resize", this.onResize);
+    this.reducedMotionQuery.removeEventListener("change", this.onMotionPreferenceChange);
   }
 
   private drawBackground(dt: number, now: number): void {
     const ctx = this.bgCtx;
+    if (!ctx) return;
     const w = this.width;
     const h = this.height;
     const cx = w * 0.5;
@@ -184,6 +246,7 @@ export class ComicFXEngine {
 
   private drawFX(dt: number): void {
     const ctx = this.fxCtx;
+    if (!ctx) return;
     ctx.clearRect(0, 0, this.width, this.height);
     if (!this.particles.length) return;
 
@@ -268,6 +331,7 @@ export class ComicFXEngine {
 
   burstImpact(x: number, y: number, primaryColor = "#facc15", intensity = 1): void {
     if (this.reducedMotion) return;
+    const color = safeHexColor(primaryColor);
     this.boostSpeed(0.05 * intensity);
     this.particles.push({
       x,
@@ -277,7 +341,7 @@ export class ComicFXEngine {
       size: 28 * intensity,
       rot: 0,
       vrot: 0,
-      color: primaryColor,
+      color,
       stroke: "#09090b",
       life: 0,
       maxLife: 0.42,
@@ -298,7 +362,7 @@ export class ComicFXEngine {
         size: 6 + Math.random() * 10 * intensity,
         rot: Math.random() * Math.PI * 2,
         vrot: (Math.random() - 0.5) * 10,
-        color: i % 3 === 0 ? primaryColor : COMIC_COLORS[i % COMIC_COLORS.length],
+        color: i % 3 === 0 ? color : COMIC_COLORS[i % COMIC_COLORS.length],
         stroke: "#09090b",
         life: 0,
         maxLife: 0.48 + Math.random() * 0.36,
@@ -370,10 +434,18 @@ export class ComicFXEngine {
     el.className = "comic-pop-word";
     el.style.left = `${x}px`;
     el.style.top = `${y}px`;
-    el.style.setProperty("--pop-color", color);
-    el.innerHTML = `<span>${word}</span>${subText ? `<small>${subText}</small>` : ""}`;
+    el.style.setProperty("--pop-color", safeHexColor(color));
+    const span = document.createElement("span");
+    span.textContent = word;
+    if (subText) {
+      const small = document.createElement("small");
+      small.textContent = subText;
+      el.replaceChildren(span, small);
+    } else {
+      el.replaceChildren(span);
+    }
     document.body.appendChild(el);
-    window.setTimeout(() => el.remove(), 920);
+    window.setTimeout(() => el.remove(), this.reducedMotion ? 650 : 920);
   }
 
   shakeStage(heavy = false): void {
@@ -387,7 +459,9 @@ export class ComicFXEngine {
   }
 
   flyCard(fromEl: HTMLElement | null, toEl: HTMLElement | null, imgSrc: string): Promise<void> {
-    if (this.reducedMotion || !fromEl || !toEl) return Promise.resolve();
+    if (this.reducedMotion || !fromEl || !toEl || !isSafeImageSrc(imgSrc)) {
+      return Promise.resolve();
+    }
     const r1 = fromEl.getBoundingClientRect();
     const r2 = toEl.getBoundingClientRect();
     if (!r1.width || !r2.width) return Promise.resolve();
@@ -399,21 +473,35 @@ export class ComicFXEngine {
       ghost.style.top = `${r1.top}px`;
       ghost.style.width = `${r1.width}px`;
       ghost.style.height = `${r1.height}px`;
-      ghost.innerHTML = `<img src="${imgSrc}" alt="" />`;
+      const img = document.createElement("img");
+      img.src = imgSrc;
+      img.alt = "";
+      ghost.appendChild(img);
       document.body.appendChild(ghost);
 
       const dx = r2.left + r2.width / 2 - (r1.left + r1.width / 2);
       const dy = r2.top + r2.height / 2 - (r1.top + r1.height / 2);
       const scale = r2.width / r1.width;
 
+      let settled = false;
+      let timer = 0;
+      const cleanup = () => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        ghost.remove();
+        resolve();
+      };
+
+      timer = window.setTimeout(cleanup, 500);
+
       const anim = ghost.animate(
         [
-          { transform: "translate(0px, 0px) scale(1) rotate(-4deg)", filter: "brightness(1.2)" },
+          { transform: "translate(0px, 0px) scale(1) rotate(-4deg)" },
           {
             transform: `translate(${dx * 0.5}px, ${dy * 0.5 - 42}px) scale(${(1 + scale) * 0.58}) rotate(10deg)`,
-            filter: "brightness(1.35)",
           },
-          { transform: `translate(${dx}px, ${dy}px) scale(${scale}) rotate(0deg)`, filter: "brightness(1)" },
+          { transform: `translate(${dx}px, ${dy}px) scale(${scale}) rotate(0deg)` },
         ],
         {
           duration: 310,
@@ -422,10 +510,8 @@ export class ComicFXEngine {
         }
       );
 
-      anim.onfinish = () => {
-        ghost.remove();
-        resolve();
-      };
+      anim.onfinish = cleanup;
+      anim.oncancel = cleanup;
     });
   }
 }

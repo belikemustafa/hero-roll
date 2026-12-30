@@ -16,7 +16,61 @@ import {
   type StatKey,
   type Universe,
 } from "./types";
-import { attachDialogLightDismiss, escapeHTML, getCardTier, portraitImgHTML } from "./ui";
+import { applyDataBarWidths, attachDialogLightDismiss, escapeHTML, getCardTier, portraitImgHTML } from "./ui";
+
+type BooleanSettingKey =
+  | "dailyMode"
+  | "twoPlayerMode"
+  | "balancedMix"
+  | "holoEnabled"
+  | "hideRarityInBlind"
+  | "sfxEnabled";
+
+type DexSortKey = "OVERALL" | "BST" | StatKey | `poke:${PokeStatKey}` | "NAME";
+
+const BOOLEAN_SETTING_KEYS = new Set<string>([
+  "dailyMode",
+  "twoPlayerMode",
+  "balancedMix",
+  "holoEnabled",
+  "hideRarityInBlind",
+  "sfxEnabled",
+]);
+const DIFFICULTY_SET = new Set<string>(["NORMAL", "HARD", "NIGHTMARE"]);
+const KP_VERDICT_SET = new Set<string>(["knockout", "total"]);
+const UNIVERSE_SET = new Set<string>(ALL_UNIVERSES);
+const GAME_MODE_SET = new Set<string>(GAME_MODES.map((m) => m.id));
+const DEX_SORT_SET = new Set<string>([
+  "OVERALL",
+  "BST",
+  "NAME",
+  ...STATS.map((s) => s.key),
+  ...POKE_STATS.map((s) => `poke:${s.key}`),
+]);
+
+function isBooleanSettingKey(v: string | undefined): v is BooleanSettingKey {
+  return typeof v === "string" && BOOLEAN_SETTING_KEYS.has(v);
+}
+
+function isDifficulty(v: string | undefined): v is Difficulty {
+  return typeof v === "string" && DIFFICULTY_SET.has(v);
+}
+
+function isKPVerdictMode(v: string | undefined): v is KPVerdictMode {
+  return typeof v === "string" && KP_VERDICT_SET.has(v);
+}
+
+function isUniverse(v: string | undefined): v is Universe {
+  return typeof v === "string" && UNIVERSE_SET.has(v);
+}
+
+function isGameMode(v: string | undefined): v is GameMode {
+  return typeof v === "string" && GAME_MODE_SET.has(v);
+}
+
+function isDexSortKey(v: string | undefined): v is DexSortKey {
+  return typeof v === "string" && DEX_SORT_SET.has(v);
+}
 
 export interface ModalCallbacks {
   getSettings: () => AppSettings;
@@ -36,7 +90,7 @@ export class ModalManager {
 
   private dexSearch = "";
   private dexUnis = new Set<Universe>(ALL_UNIVERSES);
-  private dexSort: "OVERALL" | "BST" | StatKey | `poke:${PokeStatKey}` | "NAME" = "OVERALL";
+  private dexSort: DexSortKey = "OVERALL";
   private dexFiltered: Character[] = [];
   private dexShown = 0;
   private readonly DEX_PAGE = 48;
@@ -135,7 +189,7 @@ export class ModalManager {
 
         <div class="settings-section">
           <div class="settings-label">KILL / PROTECT VERDICT STYLE</div>
-          <div class="diff-row" style="grid-template-columns:1fr 1fr">
+          <div class="diff-row diff-row--two">
             ${([
               ["knockout", "⚔️ 1v1 KNOCKOUT"],
               ["total", "📊 TOTAL SCORE"],
@@ -149,7 +203,7 @@ export class ModalManager {
 
         <div class="settings-section">
           <div class="settings-label">YOUR RECORDS</div>
-          <div class="records-strip" style="grid-template-columns:repeat(2,1fr)">
+          <div class="records-strip records-strip--two">
             <div class="rec-box"><span>ALL CARDS</span><strong>${ROSTER.length.toLocaleString()} UNLOCKED</strong></div>
             <div class="rec-box"><span>SPOT THE FRAUD BEST</span><strong>${rec.fraudBest}</strong></div>
           </div>
@@ -170,7 +224,8 @@ export class ModalManager {
     });
     this.settingsDialog.querySelectorAll<HTMLButtonElement>("[data-toggle]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const key = btn.dataset.toggle as keyof AppSettings;
+        const key = btn.dataset.toggle;
+        if (!isBooleanSettingKey(key)) return;
         const cur = this.cb.getSettings();
         const nextVal = !cur[key];
         const patch: Partial<AppSettings> = { [key]: nextVal };
@@ -183,13 +238,17 @@ export class ModalManager {
     });
     this.settingsDialog.querySelectorAll<HTMLButtonElement>("[data-diff]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        this.cb.updateSettings({ difficulty: btn.dataset.diff as Difficulty }, true);
+        const diff = btn.dataset.diff;
+        if (!isDifficulty(diff)) return;
+        this.cb.updateSettings({ difficulty: diff }, true);
         this.renderSettings();
       });
     });
     this.settingsDialog.querySelectorAll<HTMLButtonElement>("[data-kpv]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        this.cb.updateSettings({ kpVerdictMode: btn.dataset.kpv as KPVerdictMode }, false);
+        const mode = btn.dataset.kpv;
+        if (!isKPVerdictMode(mode)) return;
+        this.cb.updateSettings({ kpVerdictMode: mode }, false);
         this.renderSettings();
       });
     });
@@ -219,7 +278,7 @@ export class ModalManager {
             const meta = UNIVERSE_META[u];
             const active = sel.has(u);
             return `
-              <button type="button" class="cat-tile ${active ? "active" : ""}" data-cat="${u}" aria-pressed="${active}" style="--cat-bg:${meta.bg};--cat-fg:${meta.color}">
+              <button type="button" class="cat-tile uni-${u.toLowerCase()} ${active ? "active" : ""}" data-cat="${u}" aria-pressed="${active}">
                 <span class="cat-check">${active ? "✓" : "+"}</span>
                 <span class="cat-icon">${meta.icon}</span>
                 <strong class="cat-name">${meta.label}</strong>
@@ -243,7 +302,8 @@ export class ModalManager {
     });
     this.catDialog.querySelectorAll<HTMLButtonElement>("[data-cat]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const u = btn.dataset.cat as Universe;
+        const u = btn.dataset.cat;
+        if (!isUniverse(u)) return;
         const cur = new Set(this.cb.getSettings().selectedUniverses);
         if (cur.has(u)) {
           if (cur.size === 1) return;
@@ -283,7 +343,8 @@ export class ModalManager {
     this.modesDialog.querySelector("#closeModesBtn")?.addEventListener("click", () => this.modesDialog.close());
     this.modesDialog.querySelectorAll<HTMLButtonElement>("[data-pick-mode]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const mode = btn.dataset.pickMode as GameMode;
+        const mode = btn.dataset.pickMode;
+        if (!isGameMode(mode)) return;
         this.modesDialog.close();
         this.cb.selectMode(mode);
       });
@@ -314,7 +375,7 @@ export class ModalManager {
           <button type="button" class="dex-chip ${this.dexUnis.size === ALL_UNIVERSES.length ? "active" : ""}" data-dex-all="1">ALL (${ROSTER.length})</button>
           ${ALL_UNIVERSES.map((u) => {
             const m = UNIVERSE_META[u];
-            return `<button type="button" class="dex-chip ${this.dexUnis.has(u) ? "active" : ""}" data-dex-uni="${u}" style="--chip-bg:${m.bg};--chip-fg:${m.color}">${m.label} (${UNIVERSE_COUNTS[u]})</button>`;
+            return `<button type="button" class="dex-chip uni-${u.toLowerCase()} ${this.dexUnis.has(u) ? "active" : ""}" data-dex-uni="${u}">${m.label} (${UNIVERSE_COUNTS[u]})</button>`;
           }).join("")}
         </div>
         <div class="dex-count-line" id="dexCountLine"></div>
@@ -337,7 +398,8 @@ export class ModalManager {
 
     const sortEl = this.dexDialog.querySelector<HTMLSelectElement>("#dexSortSelect");
     sortEl?.addEventListener("change", () => {
-      this.dexSort = sortEl.value as "OVERALL" | "BST" | StatKey | `poke:${PokeStatKey}` | "NAME";
+      if (!isDexSortKey(sortEl.value)) return;
+      this.dexSort = sortEl.value;
       this.applyDexFilter();
     });
 
@@ -349,7 +411,8 @@ export class ModalManager {
 
     this.dexDialog.querySelectorAll<HTMLButtonElement>("[data-dex-uni]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        const u = btn.dataset.dexUni as Universe;
+        const u = btn.dataset.dexUni;
+        if (!isUniverse(u)) return;
         if (this.dexUnis.size === ALL_UNIVERSES.length) {
           this.dexUnis = new Set([u]);
         } else if (this.dexUnis.has(u)) {
@@ -379,7 +442,8 @@ export class ModalManager {
     const allBtn = this.dexDialog.querySelector("[data-dex-all]");
     allBtn?.classList.toggle("active", this.dexUnis.size === ALL_UNIVERSES.length);
     this.dexDialog.querySelectorAll<HTMLButtonElement>("[data-dex-uni]").forEach((b) => {
-      b.classList.toggle("active", this.dexUnis.has(b.dataset.dexUni as Universe));
+      const u = b.dataset.dexUni;
+      b.classList.toggle("active", isUniverse(u) && this.dexUnis.has(u));
     });
   }
 
@@ -415,7 +479,7 @@ export class ModalManager {
     if (countEl) countEl.textContent = `Showing ${list.length.toLocaleString()} cards (all unlocked)`;
 
     const grid = this.dexDialog.querySelector("#dexGrid");
-    if (grid) grid.innerHTML = "";
+    if (grid) grid.textContent = "";
 
     const scroller = this.dexDialog.querySelector<HTMLElement>("#dexScroll");
     if (scroller) scroller.scrollTop = 0;
@@ -445,24 +509,25 @@ export class ModalManager {
         const deferCls = this.dexShown + idx >= 12 ? " dex-deferred" : "";
         const isPoke = c.universe === "POKEMON" && Boolean(c.pokemonStats && c.pokemonTypes?.length);
         const statsMarkup = isPoke && c.pokemonStats
-          ? POKE_STATS.map(
-              (st) => `
+          ? POKE_STATS.map((st) => {
+              const pct = Math.min(100, Math.round((c.pokemonStats![st.key] / 180) * 100));
+              return `
               <div class="dex-stat-cell">
                 <span class="dex-st-lbl">${st.short}</span>
-                <div class="dex-st-bar"><span style="inline-size:${Math.min(100, Math.round((c.pokemonStats![st.key] / 180) * 100))}%;background:${st.color}"></span></div>
+                <div class="dex-st-bar"><span class="stat-bg-${st.key.toLowerCase()}" data-bar-pct="${pct}"></span></div>
                 <strong class="dex-st-val">${c.pokemonStats![st.key]}</strong>
-              </div>`
-            ).join("")
+              </div>`;
+            }).join("")
           : STATS.map(
               (st) => `
               <div class="dex-stat-cell">
                 <span class="dex-st-lbl">${st.short}</span>
-                <div class="dex-st-bar"><span style="inline-size:${c.stats[st.key] * 5}%;background:${st.color}"></span></div>
+                <div class="dex-st-bar"><span class="stat-bg-${st.key.toLowerCase()}" data-bar-pct="${c.stats[st.key] * 5}"></span></div>
                 <strong class="dex-st-val">${c.stats[st.key]}</strong>
               </div>`
             ).join("");
         return `
-          <article class="dex-card dex-tier-${tier.id}${deferCls}" data-inspect-card="${c.id}">
+          <article class="dex-card dex-tier-${tier.id}${deferCls}" data-inspect-card="${escapeHTML(c.id)}">
             <div class="dex-card-top">
               <div class="dex-art${c.universe === "POKEMON" ? " poke-bg" : ""}">
                 ${portraitImgHTML(c)}
@@ -471,9 +536,9 @@ export class ModalManager {
               <div class="dex-meta">
                 <div class="dex-name" title="${escapeHTML(c.name)}">${escapeHTML(c.name)}</div>
                 <div class="dex-tags">
-                  <span class="dex-uni" style="background:${meta.bg};color:${meta.color}">${meta.label}</span>
-                  ${isPoke && c.pokemonTypes ? typeBadgesHTML(c.pokemonTypes, true) : `<span class="dex-tier-pill tier-pill-${tier.id}">${tier.shortTag || tier.label}</span>`}
-                  ${!isPoke ? `<span class="dex-align">${c.alignment}</span>` : ""}
+                  <span class="dex-uni uni-${c.universe.toLowerCase()}">${escapeHTML(meta.label)}</span>
+                  ${isPoke && c.pokemonTypes ? typeBadgesHTML(c.pokemonTypes, true) : `<span class="dex-tier-pill tier-pill-${tier.id}">${escapeHTML(tier.shortTag || tier.label)}</span>`}
+                  ${!isPoke ? `<span class="dex-align">${escapeHTML(c.alignment)}</span>` : ""}
                 </div>
                 <div class="dex-threat">${isPoke && c.pokemonStats ? `BST ${c.pokemonStats.bst} · ${tier.label}` : `THREAT ${c.threatLevel}`}</div>
               </div>
@@ -483,6 +548,7 @@ export class ModalManager {
       })
       .join("");
 
+    applyDataBarWidths(wrapper);
     while (wrapper.firstChild) frag.appendChild(wrapper.firstChild);
     grid.appendChild(frag);
     this.dexShown += slice.length;

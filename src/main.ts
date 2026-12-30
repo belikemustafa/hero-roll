@@ -72,7 +72,7 @@ const sound = {
   syncMute: (enabled: boolean) => {
     if (rawSound.isMuted() === enabled) rawSound.toggleMute();
   },
-  click: () => rawSound.tick(1.05),
+  click: () => rawSound.click(),
   reroll: () => rawSound.reroll(),
   lock: (crit = false) => rawSound.lockIn(crit ? 0.96 : 0.6),
   tick: (idx = 0) => rawSound.tick(0.92 + (idx % 6) * 0.05),

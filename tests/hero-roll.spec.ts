@@ -304,4 +304,60 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
 
     await assertNoGuardsTripped(page, guards);
   });
+
+  test("choreography & dialog animations across Blind Rank, $15 Dream Team, Survival Crew, Spot the Fraud, and Card Inspector", async ({
+    page,
+  }) => {
+    const guards = await setupDeterministicHardenedPage(page);
+    await page.goto("/");
+
+    // Open Card Inspector from active draw card and close via animated close button
+    await page.locator("#stat-draw-frame").click();
+    const inspectDialog = page.locator("#cardInspectDialog");
+    await expect(inspectDialog).toBeVisible();
+    await expect(inspectDialog).toHaveClass(/comic-dialog/);
+    await inspectDialog.locator("#closeInspectBtn").click();
+    await expect(inspectDialog).toBeHidden();
+
+    // Blind Rank: verify entrance & lock slot
+    await page.locator('[data-mode="rank"]').click();
+    await expect(page.locator(".rank-game")).toBeVisible();
+    await assertNoViewportOverflow(page);
+    const firstRankSlot = page.locator('[data-rank-slot="0"]');
+    await expect(firstRankSlot).toBeEnabled({ timeout: 10_000 });
+    await firstRankSlot.click();
+    await expect(firstRankSlot).toHaveClass(/filled/);
+
+    // $15 Dream Team: verify pick animation class & zero overflow
+    await page.locator('[data-mode="budget"]').click();
+    await expect(page.locator(".budget-role-stage")).toBeVisible();
+    await assertNoViewportOverflow(page);
+    const firstPick = page.locator('[data-brow="0"][data-bcol="1"]');
+    await firstPick.click();
+    await expect(firstPick).toHaveClass(/picked/);
+
+    // Survival Crew: lock first role and verify filled state
+    await page.locator('[data-mode="crew"]').click();
+    await expect(page.locator(".crew-stage")).toBeVisible();
+    await assertNoViewportOverflow(page);
+    const firstCrew = page.locator('[data-crew-slot="0"]');
+    await firstCrew.click();
+    await expect(firstCrew).toHaveClass(/filled/);
+
+    // Spot the Fraud: verify compositor-only transform: scaleX fuse bar (no inlineSize layout transition)
+    await page.locator('[data-mode="fraud"]').click();
+    await expect(page.locator(".fraud-stage")).toBeVisible();
+    await assertNoViewportOverflow(page);
+    const fuseStyle = await page.evaluate(() => {
+      const el = document.getElementById("fraudFuseFill");
+      return {
+        transform: el?.style.transform ?? "",
+        inlineSize: el?.style.inlineSize ?? "",
+      };
+    });
+    expect(fuseStyle.transform).toMatch(/^scaleX\(/);
+    expect(fuseStyle.inlineSize).toBe("");
+
+    await assertNoGuardsTripped(page, guards);
+  });
 });

@@ -20,6 +20,7 @@
   --font-mono: "JetBrains Mono", ui-monospace, monospace;
   --ease-comic-snap: cubic-bezier(0.22, 1.38, 0.36, 1);
   --ease-comic-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-comic-snappy: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-press: cubic-bezier(0.4, 0, 0.2, 1);
   --dur-press: 85ms;
   --dur-release: 170ms;
@@ -1399,7 +1400,13 @@ img.is-pokemon {
 /* MODE 11: SPOT THE FRAUD (5s FUSE + 4 BIG CARDS) */
 .fraud-fuse-wrap { display: flex; align-items: center; gap: 0.55rem; inline-size: 100%; max-inline-size: 460px; }
 .fraud-fuse-track { flex: 1; block-size: 14px; background: var(--ink); border: 2.5px solid var(--ink); border-radius: 999px; overflow: hidden; }
-.fraud-fuse-fill { block-size: 100%; background: linear-gradient(90deg, var(--red-bright), var(--yellow), var(--green)); transition: inline-size 0.1s linear; }
+.fraud-fuse-fill {
+  inline-size: 100%;
+  block-size: 100%;
+  background: linear-gradient(90deg, var(--red-bright), var(--yellow), var(--green));
+  transform-origin: left center;
+  transition: transform 100ms linear;
+}
 .fraud-fuse-num { font-family: var(--font-mono); font-weight: 800; font-size: 0.9rem; color: var(--yellow); inline-size: 3rem; text-align: right; }
 
 .fraud-grid {
@@ -1415,7 +1422,7 @@ img.is-pokemon {
   background: transparent;
   display: flex;
   justify-content: center;
-  transition: transform 0.12s ease;
+  transition: transform 160ms var(--ease-comic-out);
 }
 .fraud-card-btn:hover:not(:disabled) { transform: translateY(-4px) scale(1.03); }
 .fraud-card-btn .hcard { inline-size: 100%; }
@@ -1453,7 +1460,7 @@ img.is-pokemon {
 .twop-sub { margin: 0; font-size: 0.9rem; color: #e2e8f0; }
 
 /* =========================================================
-   NATIVE MODAL DIALOGS (MODERN WEB GUIDANCE COMPLIANT)
+   NATIVE MODAL DIALOGS (MODERN WEB GUIDANCE TOP-LAYER MOTION)
 ========================================================= */
 dialog.comic-dialog {
   padding: 0;
@@ -1467,19 +1474,64 @@ dialog.comic-dialog {
   max-block-size: 88dvb;
   overflow: hidden;
   margin: auto;
+  opacity: 0;
+  transition-property: opacity, transform, filter, display, overlay;
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-comic-out);
+  transition-behavior: allow-discrete;
+}
+@media (prefers-reduced-motion: no-preference) {
+  dialog.comic-dialog {
+    transform: translateY(6px) scale(0.96);
+    filter: blur(2px);
+  }
 }
 dialog.comic-dialog[open] {
   display: flex;
   flex-direction: column;
 }
+:is(dialog.comic-dialog[open]):where(:not([data-closing])) {
+  opacity: 1;
+  transition-duration: 240ms;
+  transition-timing-function: var(--ease-comic-snappy);
+  @starting-style {
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(0) scale(1);
+    filter: blur(0px);
+    @starting-style {
+      transform: translateY(10px) scale(0.95);
+      filter: blur(4px);
+    }
+  }
+}
 dialog.dex-dialog { max-inline-size: min(96vw, 1080px); block-size: 90dvb; }
 
 dialog:modal { overscroll-behavior: contain; }
-dialog::backdrop {
-  background: rgba(9, 9, 11, 0.78);
-  backdrop-filter: blur(4px);
+dialog.comic-dialog::backdrop {
+  background-color: rgba(9, 9, 11, 0);
+  backdrop-filter: blur(0px);
   overflow: hidden;
   overscroll-behavior: contain;
+  transition-property: background-color, backdrop-filter, display, overlay;
+  transition-duration: 200ms;
+  transition-timing-function: var(--ease-comic-out);
+  transition-behavior: allow-discrete;
+}
+:is(dialog.comic-dialog[open]):where(:not([data-closing]))::backdrop {
+  background-color: rgba(9, 9, 11, 0.78);
+  backdrop-filter: blur(4px);
+  @starting-style {
+    background-color: rgba(9, 9, 11, 0);
+    backdrop-filter: blur(0px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  dialog.comic-dialog,
+  dialog.comic-dialog::backdrop {
+    transition-duration: 110ms;
+  }
 }
 
 .modal-head {
@@ -1800,7 +1852,8 @@ dialog::backdrop {
   position: fixed;
   inset-inline-start: 50%;
   inset-block-end: max(0.7rem, env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%) translateY(14px);
+  transform: translateX(-50%) translateY(10px) scale(0.96);
+  filter: blur(2px);
   z-index: 90;
   background: var(--ink);
   color: var(--yellow);
@@ -1811,26 +1864,29 @@ dialog::backdrop {
   font-size: 0.8rem;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition:
+    opacity 200ms var(--ease-comic-out),
+    transform 220ms var(--ease-comic-snappy),
+    filter 200ms var(--ease-comic-out);
   white-space: nowrap;
   max-inline-size: 92vw;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.comic-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.comic-toast.show { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); filter: blur(0px); }
 
 /* =========================================================
    KEYFRAMES
 ========================================================= */
 @keyframes holoSweep { 0%, 100% { transform: translateX(-80%) rotate(15deg); } 50% { transform: translateX(80%) rotate(15deg); } }
 @keyframes rouletteWobble { 0%, 100% { transform: rotate(-2deg) scale(1.02); } 50% { transform: rotate(2deg) scale(1.04); } }
-@keyframes cardSnapIn { 0% { transform: scale(1.16) rotate(-4deg); } 60% { transform: scale(0.96) rotate(1.5deg); } 100% { transform: scale(1) rotate(0); } }
-@keyframes slotSlam { 0% { transform: scale(1.18); } 60% { transform: scale(0.95); } 100% { transform: scale(1); } }
-@keyframes outcomeSlam { 0% { transform: scale(1.25); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
-@keyframes comicWordBurst { 0% { transform: translate(-50%, -40%) scale(0.4); opacity: 0; } 25% { transform: translate(-50%, -68%) scale(1.12); opacity: 1; } 100% { transform: translate(-50%, -115%) scale(0.92); opacity: 0; } }
-@keyframes bannerSlash { 0% { opacity: 0; transform: scale(0.65) rotate(-4deg); } 20% { opacity: 1; transform: scale(1.03) rotate(-1.5deg); } 80% { opacity: 1; transform: scale(1) rotate(-1.5deg); } 100% { opacity: 0; transform: scale(1.08); } }
-.shake-light { animation: shakeLight 0.22s ease-out; }
-.shake-heavy { animation: shakeHeavy 0.34s ease-out; }
+@keyframes cardSnapIn { 0% { transform: scale(1.12) rotate(-3deg); } 60% { transform: scale(0.97) rotate(1deg); } 100% { transform: scale(1) rotate(0); } }
+@keyframes slotSlam { 0% { transform: scale(1.12); } 60% { transform: scale(0.96); } 100% { transform: scale(1); } }
+@keyframes outcomeSlam { 0% { transform: translateY(10px) scale(0.94); opacity: 0; filter: blur(4px); } 100% { transform: translateY(0) scale(1); opacity: 1; filter: blur(0px); } }
+@keyframes comicWordBurst { 0% { transform: translate(-50%, -44%) scale(0.88); opacity: 0; filter: blur(3px); } 25% { transform: translate(-50%, -68%) scale(1.08); opacity: 1; filter: blur(0px); } 100% { transform: translate(-50%, -110%) scale(0.95); opacity: 0; filter: blur(2px); } }
+@keyframes bannerSlash { 0% { opacity: 0; transform: translateY(-6px) scale(0.92) rotate(-3deg); filter: blur(4px); } 20% { opacity: 1; transform: translateY(0) scale(1.03) rotate(-1.5deg); filter: blur(0px); } 80% { opacity: 1; transform: translateY(0) scale(1) rotate(-1.5deg); filter: blur(0px); } 100% { opacity: 0; transform: translateY(4px) scale(1.05); filter: blur(3px); } }
+.shake-light { animation: shakeLight 220ms var(--ease-comic-out); }
+.shake-heavy { animation: shakeHeavy 320ms var(--ease-comic-out); }
 @keyframes shakeLight { 0%, 100% { transform: translate(0, 0); } 25% { transform: translate(-4px, 2px); } 75% { transform: translate(4px, -2px); } }
 @keyframes shakeHeavy { 0%, 100% { transform: translate(0, 0); } 20% { transform: translate(-8px, 4px); } 50% { transform: translate(8px, -4px); } 80% { transform: translate(-5px, 3px); } }
 
@@ -2025,8 +2081,8 @@ dialog::backdrop {
 .kp-clash-meter { inline-size: 100%; display: flex; flex-direction: column; gap: 0.24rem; }
 .kp-bar-nums { display: flex; justify-content: space-between; font-family: var(--font-comic); font-size: 1rem; letter-spacing: 0.05em; }
 .kp-bar-track { block-size: 18px; border: 2.5px solid var(--ink); border-radius: 6px; background: #09090b; overflow: hidden; display: flex; }
-.kp-bar-kill { background: linear-gradient(90deg, #b91c1c, #ef4444); transition: inline-size 0.45s ease; }
-.kp-bar-protect { background: linear-gradient(90deg, #2563eb, #38bdf8); transition: inline-size 0.45s ease; }
+.kp-bar-kill { background: linear-gradient(90deg, #b91c1c, #ef4444); }
+.kp-bar-protect { background: linear-gradient(90deg, #2563eb, #38bdf8); }
 .kp-mvp-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0.45rem; inline-size: 100%; }
 .kp-mvp-pill {
   background: var(--paper);
@@ -2089,6 +2145,7 @@ dialog::backdrop {
   min-block-size: 0;
 }
 .budget-opt-btn {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -2102,7 +2159,12 @@ dialog::backdrop {
   min-inline-size: 0;
   min-block-size: 0;
   overflow: hidden;
-  transition: transform 0.12s ease, background-color 0.12s ease;
+  transition:
+    transform var(--dur-release) var(--ease-comic-out),
+    box-shadow var(--dur-release) var(--ease-comic-out),
+    background-color 140ms var(--ease-comic-out),
+    border-color 140ms var(--ease-comic-out),
+    opacity 160ms var(--ease-comic-out);
 }
 .budget-opt-btn:not(.picked):hover:not(:disabled) { transform: translateY(-2px); background: var(--yellow-hot); }
 .budget-opt-btn.picked:hover:not(:disabled) { transform: translateY(-2px); background: #1e293b; }
@@ -2179,6 +2241,9 @@ dialog::backdrop {
   background: #27272a;
   box-shadow: 5px 5px 0 var(--ink);
   transform-style: preserve-3d;
+}
+.hcard.spinning,
+.hcard.snap-in {
   will-change: transform;
 }
 .hcard-inner {
@@ -2214,7 +2279,6 @@ dialog::backdrop {
 .hcard.tier-epic {
   background: linear-gradient(135deg, #c084fc, #38bdf8, #a855f7, #ec4899, #c084fc);
   background-size: 230% 230%;
-  animation: optionEBorderShift 4.5s ease infinite;
   box-shadow: 0 0 14px rgba(168, 85, 247, 0.5), 5px 5px 0 var(--ink);
 }
 .hcard.tier-epic .hcard-footer {
@@ -2228,7 +2292,7 @@ dialog::backdrop {
   --e-aura-hi: 0 0 28px rgba(250, 204, 21, 0.92);
   background: linear-gradient(135deg, #fef08a, #eab308, #b45309, #fde047, #ca8a04);
   background-size: 240% 240%;
-  animation: optionEBorderShift 3.6s ease infinite, optionEAuraPulse 2.4s ease-in-out infinite;
+  box-shadow: var(--e-aura-lo), 5px 5px 0 var(--ink);
 }
 .hcard.tier-legendary .hcard-footer {
   background: linear-gradient(90deg, #fde68a, #fef9c3, #fde68a);
@@ -2241,13 +2305,40 @@ dialog::backdrop {
   --e-aura-hi: 0 0 36px rgba(250, 204, 21, 0.96);
   background: linear-gradient(125deg, #facc15, #f43f5e, #a855f7, #38bdf8, #22c55e, #facc15);
   background-size: 280% 280%;
-  animation: optionEBorderShift 2.8s linear infinite, optionEAuraPulse 2s ease-in-out infinite;
+  box-shadow: var(--e-aura-lo), 5px 5px 0 var(--ink);
 }
 .hcard.tier-mythic .hcard-footer {
   background: linear-gradient(90deg, #fcd34d, #fef08a, #f9a8d4, #fef08a, #fcd34d);
   background-size: 220% 100%;
-  animation: optionEBorderShift 3.4s linear infinite;
   color: #09090b;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hcard.tier-epic {
+    animation: optionEBorderShift 4.5s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+  .hcard.tier-legendary {
+    animation:
+      optionEBorderShift 3.6s cubic-bezier(0.45, 0, 0.55, 1) infinite,
+      optionEAuraPulse 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+  .hcard.tier-mythic {
+    animation:
+      optionEBorderShift 2.8s linear infinite,
+      optionEAuraPulse 2s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  }
+  .hcard.tier-mythic .hcard-footer {
+    animation: optionEBorderShift 3.4s linear infinite;
+  }
+  .tier-sweep {
+    animation: optionEFoilSweep 3s var(--ease-comic-out) infinite;
+  }
+  .tier-sunburst {
+    animation: optionESunburstSpin 16s linear infinite;
+  }
+  .tier-spark {
+    animation: optionESparkFloat 2.1s var(--ease-comic-out) infinite;
+  }
 }
 
 /* Neutral override for blind modes (no tier border, glow, foil, badge, or tilt hints) */
@@ -2278,7 +2369,6 @@ dialog::backdrop {
   z-index: 2;
   pointer-events: none;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.52), transparent);
-  animation: optionEFoilSweep 3s ease-in-out infinite;
 }
 .tier-sunburst {
   position: absolute;
@@ -2289,7 +2379,6 @@ dialog::backdrop {
   z-index: 0;
   pointer-events: none;
   background: repeating-conic-gradient(from 0deg, rgba(250, 204, 21, 0.25) 0deg 12deg, transparent 12deg 24deg);
-  animation: optionESunburstSpin 16s linear infinite;
 }
 .hcard-art img { position: relative; z-index: 1; }
 .tier-foil-glint {
@@ -2299,7 +2388,7 @@ dialog::backdrop {
   pointer-events: none;
   mix-blend-mode: color-dodge;
   opacity: 0;
-  transition: opacity 0.2s ease;
+  transition: opacity 200ms var(--ease-comic-out);
 }
 .tier-spark {
   position: absolute;
@@ -2310,7 +2399,6 @@ dialog::backdrop {
   background: #fde047;
   box-shadow: 0 0 8px #fde047;
   pointer-events: none;
-  animation: optionESparkFloat 2.1s ease-out infinite;
 }
 
 .tier-ribbon-tag {
@@ -2669,27 +2757,32 @@ html[data-holo-fx="off"] .tier-foil-glint {
   min-inline-size: 0;
 }
 
-.stat-slot { position: relative; }
+.stat-slot,
+.rank-slot-btn,
+.crew-slot-btn {
+  position: relative;
+  overflow: hidden;
+}
 
 /* =========================================================
-   COMIC-BOOK CHOREOGRAPHY: 7-STAT ROLL & 1–10 KILL / PROTECT
-   Compositor-only (transform + opacity), zero layout reflow
+   COMIC-BOOK CHOREOGRAPHY: ALL 7 MODES + MODALS
+   Compositor-only (transform + opacity + blur), zero layout reflow
 ========================================================= */
 @keyframes comicPanelPop {
-  0% { opacity: 0; transform: translateY(10px) scale(0.95); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
+  0% { opacity: 0; transform: translateY(10px) scale(0.95); filter: blur(3px); }
+  100% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0px); }
 }
 
 @keyframes comicCardDeal {
-  0% { opacity: 0; transform: translateY(-12px) scale(0.92) rotate(-2deg); }
-  65% { opacity: 1; transform: translateY(2px) scale(1.02) rotate(0.6deg); }
-  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); }
+  0% { opacity: 0; transform: translateY(-10px) scale(0.94) rotate(-2deg); filter: blur(3px); }
+  65% { opacity: 1; transform: translateY(2px) scale(1.02) rotate(0.6deg); filter: blur(0px); }
+  100% { opacity: 1; transform: translateY(0) scale(1) rotate(0deg); filter: blur(0px); }
 }
 
 @keyframes comicSlotDeal {
-  0% { opacity: 0; transform: translateY(14px) scale(0.9); }
-  70% { opacity: 1; transform: translateY(-2px) scale(1.02); }
-  100% { opacity: 1; transform: translateY(0) scale(1); }
+  0% { opacity: 0; transform: translateY(12px) scale(0.94); filter: blur(2px); }
+  70% { opacity: 1; transform: translateY(-2px) scale(1.02); filter: blur(0px); }
+  100% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0px); }
 }
 
 @keyframes comicImpactSheen {
@@ -2699,15 +2792,15 @@ html[data-holo-fx="off"] .tier-foil-glint {
 }
 
 @keyframes comicBadgePop {
-  0% { opacity: 0; transform: scale(0.55) rotate(-8deg); }
-  70% { opacity: 1; transform: scale(1.12) rotate(2deg); }
-  100% { opacity: 1; transform: scale(1) rotate(0deg); }
+  0% { opacity: 0; transform: scale(0.92) rotate(-4deg); filter: blur(2px); }
+  65% { opacity: 1; transform: scale(1.06) rotate(1.5deg); filter: blur(0px); }
+  100% { opacity: 1; transform: scale(1) rotate(0deg); filter: blur(0px); }
 }
 
 @keyframes kpRowReveal {
-  0% { opacity: 0; transform: translateX(-14px) scale(0.94); }
-  72% { opacity: 1; transform: translateX(2px) scale(1.015); }
-  100% { opacity: 1; transform: translateX(0) scale(1); }
+  0% { opacity: 0; transform: translateX(-12px) scale(0.95); filter: blur(2px); }
+  72% { opacity: 1; transform: translateX(2px) scale(1.015); filter: blur(0px); }
+  100% { opacity: 1; transform: translateX(0) scale(1); filter: blur(0px); }
 }
 
 @keyframes kpBeamSlash {
@@ -2716,19 +2809,19 @@ html[data-holo-fx="off"] .tier-foil-glint {
 }
 
 @keyframes kpTargetPulse {
-  0%, 100% { transform: scale(1.07); }
-  50% { transform: scale(1.13); }
+  0%, 100% { transform: scale(1.04); }
+  50% { transform: scale(1.09); }
 }
 
 @keyframes kpNameSnap {
-  0% { opacity: 0; transform: translateX(-6px); }
-  100% { opacity: 1; transform: translateX(0); }
+  0% { opacity: 0; transform: translateX(-6px); filter: blur(2px); }
+  100% { opacity: 1; transform: translateX(0); filter: blur(0px); }
 }
 
 @keyframes kpClashRowIn {
-  0% { opacity: 0; transform: translateX(-12px) scale(0.96); }
-  70% { opacity: 1; transform: translateX(2px) scale(1.01); }
-  100% { opacity: 1; transform: translateX(0) scale(1); }
+  0% { opacity: 0; transform: translateX(-12px) scale(0.96); filter: blur(2px); }
+  70% { opacity: 1; transform: translateX(2px) scale(1.01); filter: blur(0px); }
+  100% { opacity: 1; transform: translateX(0) scale(1); filter: blur(0px); }
 }
 
 @keyframes kpMeterFill {
@@ -2738,8 +2831,42 @@ html[data-holo-fx="off"] .tier-foil-glint {
 
 @keyframes tallyPulse {
   0% { transform: scale(1.02); }
-  50% { transform: scale(1.07); }
-  100% { transform: scale(1.05); }
+  50% { transform: scale(1.06); }
+  100% { transform: scale(1.04); }
+}
+
+@keyframes budgetPickPop {
+  0% { transform: scale(0.96); }
+  60% { transform: scale(1.03); }
+  100% { transform: scale(1); }
+}
+
+@keyframes fraudCardDeal {
+  0% { opacity: 0; transform: translateY(10px) scale(0.95); filter: blur(3px); }
+  100% { opacity: 1; transform: translateY(0) scale(1); filter: blur(0px); }
+}
+
+@keyframes fraudCorrectPop {
+  0% { transform: scale(0.96); }
+  55% { transform: scale(1.05); }
+  100% { transform: scale(1.02); }
+}
+
+@keyframes fraudWrongShake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  45% { transform: translateX(5px); }
+  70% { transform: translateX(-3px); }
+}
+
+@keyframes fraudUrgentPulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.03); }
+}
+
+@keyframes statBarGrow {
+  0% { transform: scaleX(0); }
+  100% { transform: scaleX(1); }
 }
 
 @keyframes subtleFadeIn {
@@ -2747,68 +2874,156 @@ html[data-holo-fx="off"] .tier-foil-glint {
   to { opacity: 1; }
 }
 
-/* Tactile ink-press transitions */
+/* Tactile ink-press transitions (explicit properties + custom curves, zero transition: all) */
 .stat-slot,
 .kp-slot,
+.rank-slot-btn,
+.crew-slot-btn,
+.budget-opt-btn,
+.fraud-card-btn,
 .comic-cta,
 .comic-btn-sm,
 .diff-mini-btn,
+.diff-btn,
 .submode-pill,
 .verdict-pill,
+.size-pill,
+.sr-pill,
 .mode-tab,
+.mode-all-btn,
 .uni-pill,
 .tool-pill,
-.dracs-home-btn {
+.dracs-home-btn,
+.cat-tile,
+.mode-sheet-card,
+.set-toggle,
+.dex-launch-btn,
+.dex-chip,
+.modal-close-btn {
   transition:
     transform var(--dur-release) var(--ease-comic-out),
     box-shadow var(--dur-release) var(--ease-comic-out),
-    background-color 140ms ease,
-    border-color 140ms ease;
+    background-color 140ms var(--ease-comic-out),
+    border-color 140ms var(--ease-comic-out),
+    color 140ms var(--ease-comic-out);
 }
 
 #kp-roulette-frame[role="button"] {
   cursor: pointer;
 }
 
+.fraud-fuse-wrap.is-urgent .fraud-fuse-num {
+  color: var(--red-bright);
+}
+
 @media (prefers-reduced-motion: no-preference) {
   /* 7-Stat Roll: 3-beat board entrance choreography */
   .stat-game-v4.is-entering .boss-compact,
   .stat-game-v4.is-entering .score-compact {
-    animation: comicPanelPop 280ms var(--ease-comic-out) both;
+    animation: comicPanelPop 260ms var(--ease-comic-out) both;
   }
   .stat-game-v4.is-entering .stat-center-dock {
-    animation: comicCardDeal var(--dur-card-reveal) var(--ease-comic-snap) 130ms both;
+    animation: comicCardDeal var(--dur-card-reveal) var(--ease-comic-snap) 110ms both;
   }
   .stat-game-v4.is-entering .stat-row .stat-col {
-    animation: comicSlotDeal 300ms var(--ease-comic-snap) both;
+    animation: comicSlotDeal 280ms var(--ease-comic-snap) both;
+  }
+
+  /* Blind Rank & Stat Blind Rank entrance choreography */
+  .rank-game.is-entering .rank-slot-btn {
+    animation: kpRowReveal 260ms var(--ease-comic-snap) both;
+  }
+  .rank-game.is-entering .rank-right > .hcard {
+    animation: comicCardDeal var(--dur-card-reveal) var(--ease-comic-snap) 90ms both;
+  }
+  .rank-game.is-entering .rank-right-meta {
+    animation: comicPanelPop 260ms var(--ease-comic-out) 140ms both;
+  }
+
+  /* $15 Dream Team entrance choreography */
+  .budget-role-stage.is-entering .budget-hud {
+    animation: comicPanelPop 240ms var(--ease-comic-out) both;
+  }
+  .budget-role-stage.is-entering .budget-role-row {
+    animation: kpRowReveal 260ms var(--ease-comic-snap) both;
+  }
+  .budget-handoff-card,
+  .twop-card {
+    animation: comicPanelPop 280ms var(--ease-comic-snappy) both;
+  }
+
+  /* Survival Crew entrance choreography */
+  .crew-stage.is-entering .crew-top-dock {
+    animation: comicCardDeal var(--dur-card-reveal) var(--ease-comic-snap) 60ms both;
+  }
+  .crew-stage.is-entering .crew-slot-btn {
+    animation: comicSlotDeal 280ms var(--ease-comic-snap) both;
+  }
+
+  /* Spot the Fraud rapid 4-card deal (fast so 5s fuse feels crisp) */
+  .fraud-stage.is-entering .fraud-prompt {
+    animation: comicPanelPop 200ms var(--ease-comic-out) both;
+  }
+  .fraud-stage.is-entering .fraud-card-btn {
+    animation: fraudCardDeal 220ms var(--ease-comic-snappy) both;
+  }
+  .fraud-card-btn.correct {
+    animation: fraudCorrectPop 260ms var(--ease-comic-snap) both;
+  }
+  .fraud-card-btn.wrong {
+    animation: fraudWrongShake 260ms var(--ease-comic-out) both;
+  }
+  .fraud-fuse-wrap.is-urgent .fraud-fuse-num {
+    animation: fraudUrgentPulse 420ms var(--ease-comic-out) infinite;
+  }
+
+  /* Card Inspector stat bar grow-in */
+  .card-inspect-modal[open] .isr-fill {
+    transform-origin: left center;
+    animation: statBarGrow 300ms var(--ease-comic-out) both;
   }
 
   @supports (animation-delay: calc(sibling-index() * 0.1s)) {
     .stat-game-v4.is-entering .stat-row:first-child .stat-col {
-      animation-delay: calc(55ms + (sibling-index() - 1) * 38ms);
+      animation-delay: calc(50ms + (sibling-index() - 1) * 36ms);
     }
     .stat-game-v4.is-entering .stat-row:nth-child(2) .stat-col {
-      animation-delay: calc(180ms + (sibling-index() - 1) * 38ms);
+      animation-delay: calc(165ms + (sibling-index() - 1) * 36ms);
     }
     .kp-game.is-entering .kp-group-kill > .kp-slot-row {
       animation-delay: calc((sibling-index() - 1) * 30ms);
     }
     .kp-game.is-entering .kp-group-protect > .kp-slot-row {
-      animation-delay: calc(185ms + (sibling-index() - 1) * 30ms);
+      animation-delay: calc(175ms + (sibling-index() - 1) * 30ms);
     }
     .kp-game.is-entering .kp-stage > * {
-      animation-delay: calc(90ms + (sibling-index() - 1) * 45ms);
+      animation-delay: calc(85ms + (sibling-index() - 1) * 42ms);
+    }
+    .rank-game.is-entering .rank-slot-btn {
+      animation-delay: calc((sibling-index() - 1) * 30ms);
+    }
+    .budget-role-stage.is-entering .budget-role-row {
+      animation-delay: calc(45ms + (sibling-index() - 1) * 36ms);
+    }
+    .crew-stage.is-entering .crew-slot-btn {
+      animation-delay: calc(55ms + (sibling-index() - 1) * 36ms);
+    }
+    .fraud-stage.is-entering .fraud-card-btn {
+      animation-delay: calc((sibling-index() - 1) * 38ms);
+    }
+    .card-inspect-modal[open] .inspect-stat-row .isr-fill {
+      animation-delay: calc(80ms + (sibling-index() - 1) * 28ms);
     }
   }
 
   @supports not (animation-delay: calc(sibling-index() * 0.1s)) {
-    .stat-game-v4.is-entering .stat-row:first-child .stat-col:nth-child(1) { animation-delay: 55ms; }
-    .stat-game-v4.is-entering .stat-row:first-child .stat-col:nth-child(2) { animation-delay: 93ms; }
-    .stat-game-v4.is-entering .stat-row:first-child .stat-col:nth-child(3) { animation-delay: 131ms; }
-    .stat-game-v4.is-entering .stat-row:first-child .stat-col:nth-child(4) { animation-delay: 169ms; }
-    .stat-game-v4.is-entering .stat-row:nth-child(2) .stat-col:nth-child(1) { animation-delay: 180ms; }
-    .stat-game-v4.is-entering .stat-row:nth-child(2) .stat-col:nth-child(2) { animation-delay: 218ms; }
-    .stat-game-v4.is-entering .stat-row:nth-child(2) .stat-col:nth-child(3) { animation-delay: 256ms; }
+    .stat-game-v4.is-entering .stat-row:first-child .stat-col:nth-child(1) { animation-delay: 50ms; }
+    .stat-game-v4.is-entering .stat-row:first-child .stat-col:nth-child(2) { animation-delay: 86ms; }
+    .stat-game-v4.is-entering .stat-row:first-child .stat-col:nth-child(3) { animation-delay: 122ms; }
+    .stat-game-v4.is-entering .stat-row:first-child .stat-col:nth-child(4) { animation-delay: 158ms; }
+    .stat-game-v4.is-entering .stat-row:nth-child(2) .stat-col:nth-child(1) { animation-delay: 165ms; }
+    .stat-game-v4.is-entering .stat-row:nth-child(2) .stat-col:nth-child(2) { animation-delay: 201ms; }
+    .stat-game-v4.is-entering .stat-row:nth-child(2) .stat-col:nth-child(3) { animation-delay: 237ms; }
 
     .kp-game.is-entering .kp-group-kill > .kp-slot-row:nth-child(1) { animation-delay: 0ms; }
     .kp-game.is-entering .kp-group-kill > .kp-slot-row:nth-child(2) { animation-delay: 30ms; }
@@ -2816,16 +3031,53 @@ html[data-holo-fx="off"] .tier-foil-glint {
     .kp-game.is-entering .kp-group-kill > .kp-slot-row:nth-child(4) { animation-delay: 90ms; }
     .kp-game.is-entering .kp-group-kill > .kp-slot-row:nth-child(5) { animation-delay: 120ms; }
 
-    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(1) { animation-delay: 185ms; }
-    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(2) { animation-delay: 215ms; }
-    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(3) { animation-delay: 245ms; }
-    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(4) { animation-delay: 275ms; }
-    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(5) { animation-delay: 305ms; }
+    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(1) { animation-delay: 175ms; }
+    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(2) { animation-delay: 205ms; }
+    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(3) { animation-delay: 235ms; }
+    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(4) { animation-delay: 265ms; }
+    .kp-game.is-entering .kp-group-protect > .kp-slot-row:nth-child(5) { animation-delay: 295ms; }
 
-    .kp-game.is-entering .kp-stage > :nth-child(1) { animation-delay: 90ms; }
-    .kp-game.is-entering .kp-stage > :nth-child(2) { animation-delay: 135ms; }
-    .kp-game.is-entering .kp-stage > :nth-child(3) { animation-delay: 180ms; }
-    .kp-game.is-entering .kp-stage > :nth-child(4) { animation-delay: 225ms; }
+    .kp-game.is-entering .kp-stage > :nth-child(1) { animation-delay: 85ms; }
+    .kp-game.is-entering .kp-stage > :nth-child(2) { animation-delay: 127ms; }
+    .kp-game.is-entering .kp-stage > :nth-child(3) { animation-delay: 169ms; }
+    .kp-game.is-entering .kp-stage > :nth-child(4) { animation-delay: 211ms; }
+
+    .rank-game.is-entering .rank-slot-btn:nth-child(1) { animation-delay: 0ms; }
+    .rank-game.is-entering .rank-slot-btn:nth-child(2) { animation-delay: 30ms; }
+    .rank-game.is-entering .rank-slot-btn:nth-child(3) { animation-delay: 60ms; }
+    .rank-game.is-entering .rank-slot-btn:nth-child(4) { animation-delay: 90ms; }
+    .rank-game.is-entering .rank-slot-btn:nth-child(5) { animation-delay: 120ms; }
+    .rank-game.is-entering .rank-slot-btn:nth-child(6) { animation-delay: 150ms; }
+    .rank-game.is-entering .rank-slot-btn:nth-child(7) { animation-delay: 180ms; }
+    .rank-game.is-entering .rank-slot-btn:nth-child(8) { animation-delay: 210ms; }
+    .rank-game.is-entering .rank-slot-btn:nth-child(9) { animation-delay: 240ms; }
+    .rank-game.is-entering .rank-slot-btn:nth-child(10) { animation-delay: 270ms; }
+
+    .budget-role-stage.is-entering .budget-role-row:nth-child(1) { animation-delay: 45ms; }
+    .budget-role-stage.is-entering .budget-role-row:nth-child(2) { animation-delay: 81ms; }
+    .budget-role-stage.is-entering .budget-role-row:nth-child(3) { animation-delay: 117ms; }
+    .budget-role-stage.is-entering .budget-role-row:nth-child(4) { animation-delay: 153ms; }
+    .budget-role-stage.is-entering .budget-role-row:nth-child(5) { animation-delay: 189ms; }
+
+    .crew-stage.is-entering .crew-slot-btn:nth-child(1) { animation-delay: 55ms; }
+    .crew-stage.is-entering .crew-slot-btn:nth-child(2) { animation-delay: 91ms; }
+    .crew-stage.is-entering .crew-slot-btn:nth-child(3) { animation-delay: 127ms; }
+    .crew-stage.is-entering .crew-slot-btn:nth-child(4) { animation-delay: 163ms; }
+    .crew-stage.is-entering .crew-slot-btn:nth-child(5) { animation-delay: 199ms; }
+    .crew-stage.is-entering .crew-slot-btn:nth-child(6) { animation-delay: 235ms; }
+
+    .fraud-stage.is-entering .fraud-card-btn:nth-child(1) { animation-delay: 0ms; }
+    .fraud-stage.is-entering .fraud-card-btn:nth-child(2) { animation-delay: 38ms; }
+    .fraud-stage.is-entering .fraud-card-btn:nth-child(3) { animation-delay: 76ms; }
+    .fraud-stage.is-entering .fraud-card-btn:nth-child(4) { animation-delay: 114ms; }
+
+    .card-inspect-modal[open] .inspect-stat-row:nth-child(1) .isr-fill { animation-delay: 80ms; }
+    .card-inspect-modal[open] .inspect-stat-row:nth-child(2) .isr-fill { animation-delay: 108ms; }
+    .card-inspect-modal[open] .inspect-stat-row:nth-child(3) .isr-fill { animation-delay: 136ms; }
+    .card-inspect-modal[open] .inspect-stat-row:nth-child(4) .isr-fill { animation-delay: 164ms; }
+    .card-inspect-modal[open] .inspect-stat-row:nth-child(5) .isr-fill { animation-delay: 192ms; }
+    .card-inspect-modal[open] .inspect-stat-row:nth-child(6) .isr-fill { animation-delay: 220ms; }
+    .card-inspect-modal[open] .inspect-stat-row:nth-child(7) .isr-fill { animation-delay: 248ms; }
   }
 
   /* 1–10 Kill Me / Protect Me: 4-beat entrance choreography */
@@ -2844,32 +3096,42 @@ html[data-holo-fx="off"] .tier-foil-glint {
     animation: comicPanelPop 220ms var(--ease-comic-out) 170ms both;
   }
   .kp-game.is-entering .kp-stage > * {
-    animation: comicPanelPop 280ms var(--ease-comic-out) both;
+    animation: comicPanelPop 260ms var(--ease-comic-out) both;
   }
 
-  /* Card reveal + slot slam + diagonal comic sheen */
+  /* Card reveal + slot slam + diagonal comic sheen across all modes */
   .hcard.snap-in {
     animation: cardSnapIn var(--dur-card-reveal) var(--ease-comic-snap);
   }
   .hcard.snap-in .hcard-art::after,
   .stat-slot.slam::after,
-  .kp-slot.slam::after {
+  .kp-slot.slam::after,
+  .rank-slot-btn.slam::after,
+  .crew-slot-btn.slam::after,
+  .budget-opt-btn.just-picked::after {
     content: "";
     position: absolute;
     inset: -15%;
     z-index: 6;
     pointer-events: none;
     background: linear-gradient(105deg, transparent 25%, rgba(254, 240, 138, 0.72) 50%, transparent 75%);
-    animation: comicImpactSheen 360ms var(--ease-comic-out) forwards;
+    animation: comicImpactSheen 340ms var(--ease-comic-out) forwards;
   }
 
   /* 7-Stat Roll 2-beat lock-in & tally pulse */
-  .stat-slot.slam {
+  .stat-slot.slam,
+  .rank-slot-btn.slam,
+  .crew-slot-btn.slam {
     animation: slotSlam var(--dur-slot-slam) var(--ease-comic-snap);
   }
   .stat-slot.slam .slot-score,
-  .stat-slot.slam .slot-footer-name {
-    animation: comicBadgePop 240ms var(--ease-comic-snap) 65ms both;
+  .stat-slot.slam .slot-footer-name,
+  .rank-verdict-pill,
+  .budget-opt-btn.just-picked .bcard-check {
+    animation: comicBadgePop 240ms var(--ease-comic-snap) 55ms both;
+  }
+  .budget-opt-btn.just-picked {
+    animation: budgetPickPop 240ms var(--ease-comic-snap);
   }
   .stat-slot.tally-lit {
     animation: tallyPulse 200ms var(--ease-comic-out) both;
@@ -2883,31 +3145,32 @@ html[data-holo-fx="off"] .tier-foil-glint {
     animation: kpNameSnap 220ms var(--ease-comic-out) 55ms both;
   }
   .kp-slot.active-target {
-    animation: kpTargetPulse 950ms ease-in-out infinite;
+    animation: kpTargetPulse 950ms cubic-bezier(0.45, 0, 0.55, 1) infinite;
   }
   .kp-pair-row:not(.waiting) {
-    animation: kpClashRowIn 280ms var(--ease-comic-snap) both;
+    animation: kpClashRowIn 260ms var(--ease-comic-snap) both;
   }
   .kp-verdict-box {
-    animation: outcomeSlam 340ms var(--ease-comic-snap) both;
+    animation: outcomeSlam 300ms var(--ease-comic-snap) both;
   }
   .kp-verdict-box .kp-bar-kill {
     transform-origin: left center;
-    animation: kpMeterFill 420ms var(--ease-comic-out) 120ms both;
+    animation: kpMeterFill 400ms var(--ease-comic-out) 110ms both;
   }
   .kp-verdict-box .kp-bar-protect {
     transform-origin: right center;
-    animation: kpMeterFill 420ms var(--ease-comic-out) 120ms both;
+    animation: kpMeterFill 400ms var(--ease-comic-out) 110ms both;
   }
   .kp-verdict-box .kp-mvp-pill:nth-child(1) {
-    animation: comicPanelPop 240ms var(--ease-comic-out) 180ms both;
+    animation: comicPanelPop 240ms var(--ease-comic-out) 170ms both;
   }
   .kp-verdict-box .kp-mvp-pill:nth-child(2) {
-    animation: comicPanelPop 240ms var(--ease-comic-out) 245ms both;
+    animation: comicPanelPop 240ms var(--ease-comic-out) 230ms both;
   }
 
-  /* Tactile ink-press feedback */
-  .comic-cta:active:not(:disabled) {
+  /* Tactile ink-press feedback across all interactive controls */
+  .comic-cta:active:not(:disabled),
+  .dex-launch-btn:active:not(:disabled) {
     transform: translate(3px, 3px) scale(0.97);
     box-shadow: 2px 2px 0 var(--ink);
     transition-duration: var(--dur-press);
@@ -2915,25 +3178,42 @@ html[data-holo-fx="off"] .tier-foil-glint {
   }
   .comic-btn-sm:active:not(:disabled),
   .diff-mini-btn:active:not(:disabled),
+  .diff-btn:active:not(:disabled),
   .submode-pill:active:not(:disabled),
   .verdict-pill:active:not(:disabled),
+  .size-pill:active:not(:disabled),
+  .sr-pill:active:not(:disabled),
   .mode-tab:active:not(:disabled),
+  .mode-all-btn:active:not(:disabled),
   .uni-pill:active:not(:disabled),
   .tool-pill:active:not(:disabled),
-  .dracs-home-btn:active {
+  .dracs-home-btn:active,
+  .cat-tile:active:not(:disabled),
+  .mode-sheet-card:active:not(:disabled),
+  .set-toggle:active:not(:disabled),
+  .dex-chip:active:not(:disabled),
+  .modal-close-btn:active:not(:disabled) {
     transform: translate(2px, 2px) scale(0.97);
     box-shadow: 1px 1px 0 var(--ink);
     transition-duration: var(--dur-press);
     transition-timing-function: var(--ease-press);
   }
-  .stat-slot.open:active:not(:disabled) {
-    transform: translate(2px, 2px) scale(0.96);
+  .stat-slot.open:active:not(:disabled),
+  .rank-slot-btn.open:active:not(:disabled),
+  .crew-slot-btn.open:active:not(:disabled),
+  .budget-opt-btn:active:not(:disabled) {
+    transform: translate(2px, 2px) scale(0.97);
     box-shadow: 1.5px 1.5px 0 var(--ink);
     transition-duration: var(--dur-press);
     transition-timing-function: var(--ease-press);
   }
+  .fraud-card-btn:active:not(:disabled) {
+    transform: scale(0.97);
+    transition-duration: var(--dur-press);
+    transition-timing-function: var(--ease-press);
+  }
   .kp-slot.pickable:active:not(:disabled) {
-    transform: translate(1.5px, 1.5px) scale(0.93);
+    transform: translate(1.5px, 1.5px) scale(0.95);
     box-shadow: 1px 1px 0 var(--ink);
     transition-duration: var(--dur-press);
     transition-timing-function: var(--ease-press);
@@ -2950,8 +3230,15 @@ html[data-holo-fx="off"] .tier-foil-glint {
 @media (hover: none) {
   .stat-slot.open:hover:not(:disabled),
   .kp-slot.pickable:hover:not(:disabled),
+  .rank-slot-btn.open:hover:not(:disabled),
+  .crew-slot-btn.open:hover:not(:disabled),
+  .budget-opt-btn:not(.picked):hover:not(:disabled),
+  .budget-opt-btn.picked:hover:not(:disabled),
+  .fraud-card-btn:hover:not(:disabled),
   .comic-cta:hover:not(:disabled),
   .comic-btn-sm:hover:not(:disabled),
+  .dex-launch-btn:hover,
+  .mode-all-btn:hover,
   .uni-pill:hover,
   .tool-pill:hover,
   .dracs-home-btn:hover {
@@ -2978,63 +3265,105 @@ html[data-holo-fx="off"] .tier-foil-glint {
   .kp-slot.slam,
   .kp-slot.slam ~ .kp-mini-name,
   .kp-slot.active-target,
+  .rank-slot-btn.slam,
+  .rank-verdict-pill,
+  .crew-slot-btn.slam,
+  .budget-opt-btn.just-picked,
+  .budget-opt-btn.just-picked .bcard-check,
+  .budget-handoff-card,
+  .twop-card,
+  .fraud-card-btn.correct,
+  .fraud-card-btn.wrong,
+  .fraud-fuse-wrap.is-urgent .fraud-fuse-num,
+  .card-inspect-modal[open] .isr-fill,
   .stat-game-v4.is-entering *,
   .kp-game.is-entering *,
+  .rank-game.is-entering *,
+  .budget-role-stage.is-entering *,
+  .crew-stage.is-entering *,
+  .fraud-stage.is-entering *,
   .kp-verdict-box .kp-bar-kill,
   .kp-verdict-box .kp-bar-protect,
   .kp-verdict-box .kp-mvp-pill,
   .hcard.snap-in .hcard-art::after,
   .stat-slot.slam::after,
-  .kp-slot.slam::after {
+  .kp-slot.slam::after,
+  .rank-slot-btn.slam::after,
+  .crew-slot-btn.slam::after,
+  .budget-opt-btn.just-picked::after {
     animation: none !important;
   }
 
   .stat-game-v4.is-entering *,
-  .kp-game.is-entering * {
+  .kp-game.is-entering *,
+  .rank-game.is-entering *,
+  .budget-role-stage.is-entering *,
+  .crew-stage.is-entering *,
+  .fraud-stage.is-entering * {
     opacity: 1;
   }
 
   .outcome-banner,
   .kp-verdict-box,
   .kp-pair-row:not(.waiting) {
-    animation: subtleFadeIn 110ms ease-out both;
+    animation: subtleFadeIn 110ms var(--ease-comic-out) both;
   }
 
   .comic-pop-word {
-    animation: subtleFadeIn 110ms ease-out both;
+    animation: subtleFadeIn 110ms var(--ease-comic-out) both;
   }
 
   .flash-banner.show {
-    animation: subtleFadeIn 110ms ease-out both;
+    animation: subtleFadeIn 110ms var(--ease-comic-out) both;
     opacity: 1;
   }
 
   .comic-toast {
     transform: translateX(-50%);
-    transition: opacity 110ms ease-out;
+    filter: none;
+    transition: opacity 110ms var(--ease-comic-out);
   }
   .comic-toast.show {
     transform: translateX(-50%);
+    filter: none;
   }
 
   .stat-slot,
   .kp-slot,
+  .rank-slot-btn,
+  .crew-slot-btn,
+  .budget-opt-btn,
+  .fraud-card-btn,
   .comic-cta,
   .comic-btn-sm,
   .diff-mini-btn,
+  .diff-btn,
   .submode-pill,
   .verdict-pill,
+  .size-pill,
+  .sr-pill,
   .mode-tab,
+  .mode-all-btn,
   .uni-pill,
   .tool-pill,
-  .dracs-home-btn {
-    transition: background-color 110ms ease, border-color 110ms ease, opacity 110ms ease;
+  .dracs-home-btn,
+  .cat-tile,
+  .mode-sheet-card,
+  .set-toggle,
+  .dex-launch-btn,
+  .dex-chip,
+  .modal-close-btn {
+    transition: background-color 110ms var(--ease-comic-out), border-color 110ms var(--ease-comic-out), opacity 110ms var(--ease-comic-out);
   }
 
   .comic-cta:active:not(:disabled),
   .comic-btn-sm:active:not(:disabled),
   .stat-slot.open:active:not(:disabled),
-  .kp-slot.pickable:active:not(:disabled) {
+  .kp-slot.pickable:active:not(:disabled),
+  .rank-slot-btn.open:active:not(:disabled),
+  .crew-slot-btn.open:active:not(:disabled),
+  .budget-opt-btn:active:not(:disabled),
+  .fraud-card-btn:active:not(:disabled) {
     opacity: 0.86;
     transform: none;
   }

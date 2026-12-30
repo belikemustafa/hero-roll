@@ -1711,6 +1711,7 @@ interface RankGameState {
   spinning: boolean;
   complete: boolean;
   justSlammedIdx: number;
+  boardEntering: boolean;
 }
 
 function createFreshRankState(isStatMode: boolean): RankGameState {
@@ -1736,6 +1737,7 @@ function createFreshRankState(isStatMode: boolean): RankGameState {
     spinning: false,
     complete: false,
     justSlammedIdx: -1,
+    boardEntering: true,
   };
 }
 
@@ -1990,8 +1992,11 @@ function renderRankMode(): void {
       </div>`;
   }
 
+  const enteringCls = rankState.boardEntering ? "is-entering" : "";
+  rankState.boardEntering = false;
+
   stageMount.innerHTML = `
-    <section class="rank-game ${isTen ? "is-rank-10" : ""}" aria-label="${rankState.isStatMode ? "Stat Blind Rank" : "Blind Rank"}">
+    <section class="rank-game ${isTen ? "is-rank-10" : ""} ${enteringCls}" aria-label="${rankState.isStatMode ? "Stat Blind Rank" : "Blind Rank"}">
       <div class="rank-ladder ${isTen ? "ladder-10" : ""}">${ladderHTML}</div>
       <div class="rank-right">${rightHTML}</div>
     </section>

@@ -9,13 +9,14 @@ import { drawDeck, type RngFn } from "../roster";
 import {
   isPokemonOnly,
   POKE_STATS,
+  statShort,
   type AppSettings,
   type Character,
   type PokeStatKey,
   type PokemonType,
   type StatKey,
 } from "../types";
-import { escapeHTML, heroCardHTML, portraitImgHTML } from "../ui";
+import { escapeHTML, heroCardHTML, portraitImgHTML, preloadPortraits } from "../ui";
 
 function parseBoundedIndex(raw: string | undefined, maxExclusive: number): number | null {
   if (raw === undefined || !/^\d+$/.test(raw)) return null;
@@ -276,6 +277,7 @@ export class ExtraModesController {
       boardEntering: true,
       justPickedKey: "",
     };
+    preloadPortraits(rows.flat().map((o) => o.char), 15);
     this.renderBudget();
   }
 
@@ -367,7 +369,7 @@ export class ExtraModesController {
                 const row = st.clashRows[i];
                 const rIcon = st.pokeMode ? role.pokeIcon : role.icon;
                 const rLbl = st.pokeMode ? role.pokeLabel : role.label;
-                const rStat = st.pokeMode ? role.pokeShort : role.stat.slice(0, 3);
+                const rStat = st.pokeMode ? role.pokeShort : statShort(role.stat);
                 if (!row) {
                   return `<div class="kp-pair-row waiting"><span>${rIcon} ${rLbl} (${rStat}) — CLASHING...</span></div>`;
                 }
@@ -382,7 +384,7 @@ export class ExtraModesController {
                 return `
                   <div class="kp-pair-row ${rowCls}">
                     <div class="kp-pair-side">
-                      <div class="kp-pair-img${row.p1.char.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(row.p1.char)}</div>
+                      <div class="kp-pair-img${row.p1.char.universe === "POKEMON" ? " poke-bg" : ""}" data-inspect-card="${escapeHTML(row.p1.char.id)}" title="Inspect ${escapeHTML(row.p1.char.name)}">${portraitImgHTML(row.p1.char)}</div>
                       <span class="kp-pair-name">$${row.p1.price} ${escapeHTML(row.p1.char.name)}</span>
                       ${row.p1Eff ? `<span class="kp-eff-tag eff-${row.p1Tone}">${row.p1Eff}</span>` : ""}
                       <strong class="kp-pair-pts">${row.p1Score}</strong>
@@ -392,7 +394,7 @@ export class ExtraModesController {
                       <strong class="kp-pair-pts">${row.p2Score}</strong>
                       ${row.p2Eff ? `<span class="kp-eff-tag eff-${row.p2Tone}">${row.p2Eff}</span>` : ""}
                       <span class="kp-pair-name">$${row.p2.price} ${escapeHTML(row.p2.char.name)}</span>
-                      <div class="kp-pair-img${row.p2.char.universe === "POKEMON" ? " poke-bg" : ""}">${portraitImgHTML(row.p2.char)}</div>
+                      <div class="kp-pair-img${row.p2.char.universe === "POKEMON" ? " poke-bg" : ""}" data-inspect-card="${escapeHTML(row.p2.char.id)}" title="Inspect ${escapeHTML(row.p2.char.name)}">${portraitImgHTML(row.p2.char)}</div>
                     </div>
                   </div>`;
               }).join("")}
@@ -437,7 +439,7 @@ export class ExtraModesController {
       ? isP2Turn
         ? `⚔️ FIGHT 5v5 ${canFight ? "!" : `(${filledCount}/5)`}`
         : `🔒 LOCK P1 ${canFight ? "!" : `(${filledCount}/5)`}`
-      : `⚔️ FIGHT 5v5 ${canFight ? "!" : `(${filledCount}/5)`}`;
+      : `⚔️ FIGHT ${canFight ? "5v5!" : `(${filledCount}/5)`}`;
 
     this.host.stageMount.innerHTML = `
       <section class="extra-stage budget-role-stage ${enteringCls}" aria-label="$15 Dream Team 5-Role Draft">
@@ -445,20 +447,20 @@ export class ExtraModesController {
           <div class="budget-wallet">
             <span class="wallet-label">${st.is2P ? (isP2Turn ? "🔴 P2" : "🔵 P1") : "BUDGET"}</span>
             <strong class="wallet-amt ${remaining === 0 ? "empty" : ""}">$${remaining}</strong>
-            <span class="wallet-sub">/ $15 · PICK 1 PER ROLE (${filledCount}/5)</span>
+            <span class="wallet-sub"><span class="wallet-sub-full">/ $15 · PICK 1 PER ROLE </span>(${filledCount}/5)</span>
           </div>
-          <div class="budget-actions">
+          <div class="budget-tools">
             ${
               !isP2Turn
                 ? `<button type="button" id="budget2PToggle" class="comic-btn-sm ${st.is2P ? "primary" : ""}" aria-pressed="${st.is2P}">${st.is2P ? "👥 2P: ON" : "👥 2P"}</button>`
                 : ""
             }
             <button type="button" id="budgetClearBtn" class="comic-btn-sm" ${filledCount === 0 ? "disabled" : ""}>CLEAR</button>
-            ${!isP2Turn ? `<button type="button" id="budgetRerollBtn" class="comic-btn-sm">🎲 NEW BOARD</button>` : ""}
-            <button type="button" id="budgetFightBtn" class="comic-btn-sm primary" ${canFight ? "" : "disabled"}>
-              ${fightBtnLabel}
-            </button>
+            ${!isP2Turn ? `<button type="button" id="budgetRerollBtn" class="comic-btn-sm">🎲 NEW</button>` : ""}
           </div>
+          <button type="button" id="budgetFightBtn" class="comic-btn-sm primary budget-fight-btn" ${canFight ? "" : "disabled"}>
+            ${fightBtnLabel}
+          </button>
         </div>
 
         <div class="budget-role-board">
@@ -466,11 +468,11 @@ export class ExtraModesController {
             const chosenCol = st.picks[rIdx];
             const rIcon = st.pokeMode ? role.pokeIcon : role.icon;
             const rLbl = st.pokeMode ? role.pokeLabel : role.label;
-            const rStat = st.pokeMode ? role.pokeShort : role.stat.slice(0, 3);
+            const rStat = st.pokeMode ? role.pokeShort : statShort(role.stat);
             return `
               <div class="budget-role-row">
                 <div class="budget-role-tag">
-                  <span>${rIcon}</span>
+                  <span aria-hidden="true">${rIcon}</span>
                   <strong>${rLbl}</strong>
                   <small>${rStat}</small>
                 </div>
@@ -482,7 +484,7 @@ export class ExtraModesController {
                       const allowed = picked || this.canPickBudgetCell(st, rIdx, colIdx);
                       const statLine = st.pokeMode && opt.char.pokemonStats
                         ? `${role.pokeShort} ${opt.char.pokemonStats[role.pokeStat]} · BST ${opt.char.pokemonStats.bst}`
-                        : `${role.stat.slice(0, 3)} ${opt.char.stats[role.stat]} · OVR ${opt.char.overall}`;
+                        : `${statShort(role.stat)} ${opt.char.stats[role.stat]} · OVR ${opt.char.overall}`;
                       const typeStr = opt.char.pokemonTypes?.length
                         ? `<span class="bopt-types">${typeBadgesHTML(opt.char.pokemonTypes, true)}</span>`
                         : "";
@@ -677,6 +679,7 @@ export class ExtraModesController {
       boardEntering: true,
       cardSnap: false,
     };
+    preloadPortraits([current, ...deck.slice(-12)], 13);
     this.renderCrew();
   }
 
@@ -794,7 +797,7 @@ export class ExtraModesController {
                     extraClass: cardSnapCls,
                   })}
                   <div class="crew-draw-meta">
-                    <div class="action-ribbon">LOCK ${escapeHTML(st.current.name)} INTO A SURVIVAL ROLE!</div>
+                    <div class="action-ribbon">LOCK ${escapeHTML(st.current.name)} IN A ROLE!</div>
                     <button type="button" id="crewSkipBtn" class="comic-cta secondary" ${st.skipsLeft <= 0 ? "disabled" : ""}>
                       ⏭️ SKIP (${st.skipsLeft} LEFT)
                     </button>
@@ -807,17 +810,18 @@ export class ExtraModesController {
           ${CREW_ROLES.map((role, idx) => {
             const c = st.slots[idx];
             const slam = justSlammed === idx ? "slam" : "";
+            const blindInspect = this.host.getSettings().hideRarityInBlind && !st.complete;
             const statLine = c
               ? st.pokeMode && c.pokemonStats
                 ? `${role.pokeShort} ${c.pokemonStats[role.pokeStat]} · BST ${c.pokemonStats.bst}`
-                : `${role.stat.slice(0, 3)} ${c.stats[role.stat]} · OVR ${c.overall}`
+                : `${statShort(role.stat)} ${c.stats[role.stat]} · OVR ${c.overall}`
               : "";
             return `
               <button
                 type="button"
                 class="crew-slot-btn ${role.side} ${c ? "filled" : "open"} ${slam}"
                 data-crew-slot="${idx}"
-                ${c || st.complete ? "disabled" : ""}
+                ${c ? `data-inspect-card="${escapeHTML(c.id)}"${blindInspect ? ' data-inspect-blind="1"' : ""} aria-label="${escapeHTML(`${role.label}: ${c.name} — tap to inspect`)}"` : st.complete ? "disabled" : ""}
               >
                 <div class="crew-role-head">
                   <span>${role.icon} ${role.label}</span>
@@ -832,7 +836,11 @@ export class ExtraModesController {
                           <span>${statLine}</span>
                         </div>
                       </div>`
-                    : `<div class="crew-empty-hint">TAP TO LOCK HERE · ${role.hint}</div>`
+                    : `<div class="crew-empty-body">
+                        <span class="crew-empty-emblem" aria-hidden="true">${role.icon}</span>
+                        <span class="crew-empty-cta">TAP TO LOCK</span>
+                        <span class="crew-empty-hint">${role.hint}</span>
+                      </div>`
                 }
               </button>`;
           }).join("")}
@@ -1039,7 +1047,7 @@ export class ExtraModesController {
           if (vals.filter((v) => v === target).length === 1) {
             cards = sample;
             prompt = wantMax ? `WHO HAS THE HIGHEST ${sk}?` : `WHO HAS THE LOWEST ${sk}?`;
-            revealLabels = vals.map((v) => `${sk.slice(0, 3)} ${v}`);
+            revealLabels = vals.map((v) => `${statShort(sk)} ${v}`);
             correctIdx = vals.indexOf(target);
             break;
           }
@@ -1058,6 +1066,7 @@ export class ExtraModesController {
     cards.forEach((c) => {
       if (this.host.rollHolo(c)) st.holoIds.add(c.id);
     });
+    preloadPortraits(cards, 4);
 
     st.cards = cards;
     st.prompt = prompt;

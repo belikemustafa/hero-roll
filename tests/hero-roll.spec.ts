@@ -119,15 +119,27 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
       await expect(slot).toHaveClass(/filled/);
     }
 
+    // Verify filled card stays crisp (opacity 1) and opens Card Inspector on click
+    const filledStr = page.locator('[data-stat-slot="STRENGTH"]');
+    const filledOpacity = await filledStr.evaluate((el) => getComputedStyle(el).opacity);
+    expect(filledOpacity).toBe("1");
+
     // Verify tally completes and outcome banner renders
     const outcomeBanner = page.locator(".outcome-banner");
     await expect(outcomeBanner).toBeVisible({ timeout: 15_000 });
     await expect(outcomeBanner.locator(".outcome-word")).toContainText(/VICTORY!|DEFEATED!/);
     await assertNoViewportOverflow(page);
 
-    // Play Again resets board cleanly
+    // Tap filled card after tally to inspect its details
+    await filledStr.click();
+    await expect(page.locator("#cardInspectDialog")).toBeVisible();
+    await page.locator("#closeInspectBtn").click();
+    await expect(page.locator("#cardInspectDialog")).toBeHidden();
+
+    // Play Again resets board cleanly and keeps live score visible (even on mobile)
     await page.locator("#statPlayAgain").click();
     await expect(page.locator(".stat-slot.open")).toHaveCount(7);
+    await expect(page.locator(".score-compact")).toBeVisible();
     await expect(page.locator("#statRerollBtn")).toBeEnabled({ timeout: 10_000 });
     await expect(page.locator("#statRerollBtn")).toContainText("(1)");
 
@@ -148,11 +160,20 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     await expect(page.locator('[data-kp-sub="roulette"]')).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator('[data-kp-verdict="knockout"]')).toHaveAttribute("aria-pressed", "true");
 
-    // Lock slot #1 via keyboard Enter on roulette frame (accessibility check)
+    // Verify roulette card stays neutral (no stale Legendary Gold badge while spinning)
     const rouletteFrame = page.locator("#kp-roulette-frame");
+    await expect(rouletteFrame).toHaveClass(/tier-neutral/);
+    await expect(rouletteFrame.locator(".tier-ribbon-tag")).toHaveCount(0);
+
+    // Lock slot #1 via keyboard Enter on roulette frame (accessibility check)
     await rouletteFrame.focus();
     await page.keyboard.press("Enter");
     await expect(page.locator('[data-kp-slot="0"]')).toHaveClass(/filled/);
+
+    const kpSlot0Opacity = await page
+      .locator('[data-kp-slot="0"]')
+      .evaluate((el) => getComputedStyle(el).opacity);
+    expect(kpSlot0Opacity).toBe("1");
 
     // Lock remaining slots 2..10 via Lock button
     const lockBtn = page.locator("#kpLockBtn");
@@ -163,7 +184,10 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     }
 
     // Wait for all 5 knockout clash pairs to resolve and final verdict to render
-    await expect(page.locator(".kp-clash-panel")).toBeVisible();
+    const clashPanel = page.locator(".kp-clash-panel");
+    await expect(clashPanel).toBeVisible();
+    const clashBox = await clashPanel.boundingBox();
+    expect(clashBox?.width ?? 0).toBeGreaterThanOrEqual(300);
     await expect(page.locator(".kp-pair-row:not(.waiting)")).toHaveCount(5, { timeout: 15_000 });
     await expect(page.locator(".kp-final-verdict")).toContainText(/YOU SURVIVED!|ELIMINATED!/);
     await assertNoViewportOverflow(page);
@@ -319,7 +343,7 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     await inspectDialog.locator("#closeInspectBtn").click();
     await expect(inspectDialog).toBeHidden();
 
-    // Blind Rank: verify entrance & lock slot
+    // Blind Rank: verify entrance & lock slot + no redundant Rank #1 label in Rank 10
     await page.locator('[data-mode="rank"]').click();
     await expect(page.locator(".rank-game")).toBeVisible();
     await assertNoViewportOverflow(page);
@@ -327,22 +351,35 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     await expect(firstRankSlot).toBeEnabled({ timeout: 10_000 });
     await firstRankSlot.click();
     await expect(firstRankSlot).toHaveClass(/filled/);
+    await page.locator('[data-rank-size="10"]').click();
+    await expect(page.locator(".rank-ladder.ladder-10")).toBeVisible();
+    await expect(page.locator(".rank-ladder.ladder-10")).not.toContainText("RANK #1");
 
-    // $15 Dream Team: verify pick animation class & zero overflow
+    // $15 Dream Team: verify pick animation class, canonical stat labels & zero overflow
     await page.locator('[data-mode="budget"]').click();
     await expect(page.locator(".budget-role-stage")).toBeVisible();
     await assertNoViewportOverflow(page);
+    const budgetText = await page.locator(".budget-role-board").innerText();
+    expect(budgetText).not.toMatch(/\b(SPE|POW|COM)\b/);
     const firstPick = page.locator('[data-brow="0"][data-bcol="1"]');
     await firstPick.click();
     await expect(firstPick).toHaveClass(/picked/);
 
-    // Survival Crew: lock first role and verify filled state
+    // Survival Crew: lock first role, verify opaque filled card, canonical labels & tap-to-inspect
     await page.locator('[data-mode="crew"]').click();
     await expect(page.locator(".crew-stage")).toBeVisible();
     await assertNoViewportOverflow(page);
     const firstCrew = page.locator('[data-crew-slot="0"]');
     await firstCrew.click();
     await expect(firstCrew).toHaveClass(/filled/);
+    const crewOpacity = await firstCrew.evaluate((el) => getComputedStyle(el).opacity);
+    expect(crewOpacity).toBe("1");
+    const crewText = await page.locator(".crew-grid").innerText();
+    expect(crewText).not.toMatch(/\b(SPE|POW|COM)\b/);
+    await firstCrew.click();
+    await expect(inspectDialog).toBeVisible();
+    await inspectDialog.locator("#closeInspectBtn").click();
+    await expect(inspectDialog).toBeHidden();
 
     // Spot the Fraud: verify compositor-only transform: scaleX fuse bar (no inlineSize layout transition)
     await page.locator('[data-mode="fraud"]').click();
@@ -357,6 +394,21 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     });
     expect(fuseStyle.transform).toMatch(/^scaleX\(/);
     expect(fuseStyle.inlineSize).toBe("");
+
+    await assertNoGuardsTripped(page, guards);
+  });
+
+  test("small phone (375x667): zero viewport overflow across all modes", async ({ page }) => {
+    const guards = await setupDeterministicHardenedPage(page);
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto("/");
+
+    const modes = ["stat", "kp", "rank", "statrank", "budget", "crew", "fraud"] as const;
+    for (const mode of modes) {
+      await page.locator(`[data-mode="${mode}"]`).click();
+      await page.waitForTimeout(120);
+      await assertNoViewportOverflow(page);
+    }
 
     await assertNoGuardsTripped(page, guards);
   });

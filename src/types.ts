@@ -48,6 +48,20 @@ export const STATS: StatDef[] = [
   { key: "POWER", label: "POWER", short: "PWR", row: 2, color: "#f43f5e" },
 ];
 
+export const STAT_SHORT_MAP: Record<StatKey, string> = {
+  STRENGTH: "STR",
+  SPEED: "SPD",
+  MAGIC: "MAG",
+  COMBAT: "CMB",
+  TECH: "TEC",
+  INTELLIGENCE: "INT",
+  POWER: "PWR",
+};
+
+export function statShort(key: StatKey): string {
+  return STAT_SHORT_MAP[key];
+}
+
 export type PokemonType =
   | "normal"
   | "fire"

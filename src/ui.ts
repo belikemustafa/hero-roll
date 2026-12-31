@@ -30,17 +30,93 @@ export function applyDataBarWidths(root: ParentNode): void {
   });
 }
 
+const loadedPortraitUrls = new Set<string>();
+const preloadingPortraitUrls = new Set<string>();
+
+export function isPortraitReady(c: Character): boolean {
+  const src = safePortraitUrl(c.portrait);
+  return Boolean(src) && loadedPortraitUrls.has(src);
+}
+
+/** Preloads candidate portrait URLs so card spins and roulette ticks stay portrait-accurate. */
+export function preloadPortraits(chars: readonly Character[], limit = 16): void {
+  let started = 0;
+  for (const c of chars) {
+    if (started >= limit) break;
+    const src = safePortraitUrl(c.portrait);
+    if (!src || loadedPortraitUrls.has(src) || preloadingPortraitUrls.has(src)) continue;
+    preloadingPortraitUrls.add(src);
+    started++;
+    const img = new Image();
+    img.decoding = "async";
+    const fb = safePortraitUrl(c.fallbackPortrait);
+    img.addEventListener(
+      "load",
+      () => {
+        loadedPortraitUrls.add(src);
+        preloadingPortraitUrls.delete(src);
+      },
+      { once: true },
+    );
+    img.addEventListener(
+      "error",
+      () => {
+        if (fb && !loadedPortraitUrls.has(fb)) {
+          const fbImg = new Image();
+          fbImg.decoding = "async";
+          fbImg.addEventListener(
+            "load",
+            () => {
+              loadedPortraitUrls.add(fb);
+              loadedPortraitUrls.add(src);
+              preloadingPortraitUrls.delete(src);
+            },
+            { once: true },
+          );
+          fbImg.addEventListener(
+            "error",
+            () => {
+              preloadingPortraitUrls.delete(src);
+            },
+            { once: true },
+          );
+          fbImg.src = fb;
+        } else {
+          preloadingPortraitUrls.delete(src);
+        }
+      },
+      { once: true },
+    );
+    img.src = src;
+  }
+}
+
 let imgFallbackBound = false;
 export function initImageFallbackDelegation(): void {
   if (imgFallbackBound) return;
   imgFallbackBound = true;
+  document.addEventListener(
+    "load",
+    (e) => {
+      const target = e.target;
+      if (!(target instanceof HTMLImageElement)) return;
+      target.classList.remove("is-portrait-loading");
+      const attrSrc = target.getAttribute("src");
+      if (attrSrc) loadedPortraitUrls.add(attrSrc);
+      if (target.currentSrc) loadedPortraitUrls.add(target.currentSrc);
+    },
+    true,
+  );
   document.addEventListener(
     "error",
     (e) => {
       const target = e.target;
       if (!(target instanceof HTMLImageElement)) return;
       const fb = safePortraitUrl(target.dataset.fallbackSrc);
-      if (!fb || target.dataset.fbApplied === "1") return;
+      if (!fb || target.dataset.fbApplied === "1") {
+        target.classList.remove("is-portrait-loading");
+        return;
+      }
       target.dataset.fbApplied = "1";
       target.src = fb;
     },
@@ -100,7 +176,35 @@ export function updatePortraitImgEl(img: HTMLImageElement | null, c: Character):
   else delete img.dataset.fallbackSrc;
   img.alt = c.name;
   img.classList.toggle("is-pokemon", c.universe === "POKEMON");
-  img.src = safePortraitUrl(c.portrait);
+  const nextSrc = safePortraitUrl(c.portrait);
+  if (img.getAttribute("src") !== nextSrc) {
+    const seq = String((Number(img.dataset.loadSeq) || 0) + 1);
+    img.dataset.loadSeq = seq;
+    const ready = loadedPortraitUrls.has(nextSrc);
+    if (!ready) img.classList.add("is-portrait-loading");
+    else img.classList.remove("is-portrait-loading");
+
+    const done = (ok: boolean) => {
+      if (img.dataset.loadSeq !== seq) return;
+      if (ok && nextSrc) loadedPortraitUrls.add(nextSrc);
+      img.classList.remove("is-portrait-loading");
+    };
+    img.addEventListener("load", () => done(true), { once: true });
+    img.addEventListener(
+      "error",
+      () => {
+        if (img.dataset.loadSeq !== seq) return;
+        if (!img.dataset.fbApplied && fb) return;
+        done(false);
+      },
+      { once: true },
+    );
+
+    img.src = nextSrc;
+    if (img.complete && img.naturalWidth > 0) {
+      done(true);
+    }
+  }
 }
 
 export function uniBadgeHTML(c: Character, idAttr = "", hidePokeTypes = false): string {
@@ -174,6 +278,7 @@ export function heroCardHTML(
     ? `<span class="tier-ribbon-tag tier-tag-${tier.id}">${escapeHTML(tier.shortTag)}</span>`
     : "";
   const tierCls = isNeutral ? "tier-neutral" : `tier-${tier.id}`;
+  const showInspectHint = !opts.spinning && opts.frameId !== "kp-roulette-frame" && size !== "sm" && !opts.topRightPill;
 
   return `
     <div${frameId} class="hcard hcard-${size} ${tierCls}${spin}${extra}"${showTilt ? ' data-holo-tilt="1"' : ""} data-inspect-card="${escapeHTML(c.id)}"${isNeutral ? ' data-inspect-blind="1"' : ""}>
@@ -185,6 +290,7 @@ export function heroCardHTML(
           ${showSparks ? mythicSparksHTML() : ""}
           ${showTilt ? `<div class="tier-foil-glint" aria-hidden="true"></div>` : ""}
           ${uniBadgeHTML(c, opts.uniId ?? "", Boolean(opts.hidePokeTypes))}
+          ${showInspectHint ? `<span class="hcard-inspect-hint" aria-hidden="true">i</span>` : ""}
           ${tierTag}
           ${opts.topRightPill ? `<span class="hcard-pill">${escapeHTML(opts.topRightPill)}</span>` : ""}
         </div>

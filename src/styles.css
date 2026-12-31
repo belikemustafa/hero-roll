@@ -1,5 +1,5 @@
 /* ==========================================================================
-   HERO ROLL v4 — Living Comic Book Multiverse Arcade (11 Modes · 1,435 Cards)
+   HERO ROLL v5 — Living Comic Book Multiverse Arcade (7 Modes · 1,495 Cards)
    Bigger unobstructed cards · Names BELOW/BESIDE every card · Zero-scroll phone & desktop
    ========================================================================== */
 
@@ -47,7 +47,7 @@ html, body {
 
 button, input, select { font: inherit; color: inherit; }
 button { cursor: pointer; touch-action: manipulation; }
-button:disabled { cursor: not-allowed; opacity: 0.52; }
+button:disabled { cursor: not-allowed; opacity: 0.58; }
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible {
   outline: 3px solid var(--yellow-hot);
   outline-offset: 2px;
@@ -255,7 +255,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .settings-pill:hover { background: var(--yellow); color: var(--ink); }
 
 /* =========================================================
-   11-MODE NAVIGATION BAR
+   7-MODE NAVIGATION BAR
 ========================================================= */
 .mode-bar-wrap {
   display: flex;
@@ -266,8 +266,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 .mode-all-btn {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.24rem;
   min-block-size: 38px;
-  padding: 0.2rem 0.6rem;
+  padding: 0.2rem 0.48rem;
   border: 2.5px solid var(--ink);
   border-radius: 7px;
   background: var(--red);
@@ -279,6 +282,20 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   white-space: nowrap;
 }
 .mode-all-btn:hover { background: var(--red-bright); transform: translateY(-1px); }
+.mode-all-count {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 1.25rem;
+  padding: 0.02rem 0.26rem;
+  background: var(--yellow);
+  color: var(--ink);
+  border: 1.5px solid var(--ink);
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
 
 .mode-switcher {
   display: flex;
@@ -286,19 +303,34 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   gap: 0.34rem;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 2px 2px 4px;
+  scroll-snap-type: inline proximity;
+  scroll-padding-inline: 12px;
+  padding: 2px 4px 5px;
   flex: 1;
   min-inline-size: 0;
 }
 .mode-switcher::-webkit-scrollbar { display: none; }
+.mode-switcher.fade-right {
+  -webkit-mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+  mask-image: linear-gradient(to right, #000 0%, #000 calc(100% - 28px), transparent 100%);
+}
+.mode-switcher.fade-left {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 28px, #000 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 28px, #000 100%);
+}
+.mode-switcher.fade-left.fade-right {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 26px, #000 calc(100% - 26px), transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, #000 26px, #000 calc(100% - 26px), transparent 100%);
+}
 
 .mode-tab {
   position: relative;
   flex: none;
+  scroll-snap-align: start;
   display: inline-flex;
   align-items: center;
   gap: 0.24rem;
-  min-block-size: 36px;
+  min-block-size: 38px;
   padding: 0.2rem 0.56rem;
   border: 2.5px solid var(--ink);
   border-radius: 7px;
@@ -311,11 +343,28 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   white-space: nowrap;
   transition: transform 0.12s ease, background-color 0.12s ease;
 }
+.tab-ico {
+  line-height: 1;
+  filter: drop-shadow(1px 1px 0 rgba(9, 9, 11, 0.85));
+}
 .mode-tab[aria-selected="true"] {
   background: var(--yellow);
   color: var(--ink);
   transform: translateY(-1px);
   box-shadow: 4px 4px 0 var(--ink);
+}
+.mode-tab[aria-selected="true"] .tab-ico {
+  filter: drop-shadow(1px 1px 0 var(--ink)) drop-shadow(-0.5px -0.5px 0 var(--ink));
+}
+.mode-tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 5px;
+  inset-block-end: -4px;
+  block-size: 3px;
+  border-radius: 999px;
+  background: var(--red);
+  border: 1px solid var(--ink);
 }
 .tab-new-dot {
   background: var(--red);
@@ -366,12 +415,16 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   position: relative;
   inline-size: 100%;
   aspect-ratio: 1 / 1;
-  background: #111827;
+  background:
+    radial-gradient(rgba(254, 243, 199, 0.08) 1.3px, transparent 1.5px) 0 0 / 8px 8px,
+    radial-gradient(circle at 50% 42%, #1e293b 0%, #0f172a 82%);
   overflow: hidden;
 }
 .hcard-art.poke-bg, .slot-art.poke-bg, .bcard-art.poke-bg, .dex-art.poke-bg,
 .brk-thumb.poke-bg, .rank-thumb-wrap.poke-bg, .crew-thumb.poke-bg {
-  background: radial-gradient(circle at 50% 45%, #334155 0%, #0f172a 78%);
+  background:
+    radial-gradient(rgba(255, 255, 255, 0.07) 1.2px, transparent 1.4px) 0 0 / 8px 8px,
+    radial-gradient(circle at 50% 45%, #334155 0%, #0f172a 78%);
 }
 
 .hcard-art img {
@@ -380,6 +433,11 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   block-size: 100%;
   object-fit: cover;
   object-position: center top;
+  transition: opacity 120ms var(--ease-comic-out);
+}
+.hcard-art img.is-portrait-loading {
+  opacity: 0;
+  transition: none;
 }
 img.is-pokemon {
   object-fit: contain !important;
@@ -423,9 +481,37 @@ img.is-pokemon {
   border-radius: 4px;
   padding: 0.03rem 0.3rem;
   font-family: var(--font-comic);
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   letter-spacing: 0.05em;
   box-shadow: 2px 2px 0 var(--ink);
+}
+.hcard-sm .uni-badge,
+.hcard-md .uni-badge {
+  font-size: 0.56rem;
+  padding: 0.01rem 0.24rem;
+  border-width: 1.5px;
+  box-shadow: 1.5px 1.5px 0 var(--ink);
+}
+
+.hcard-inspect-hint {
+  position: absolute;
+  inset-block-start: 4px;
+  inset-inline-end: 4px;
+  z-index: 4;
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  background: rgba(9, 9, 11, 0.78);
+  color: var(--yellow);
+  border: 1.5px solid var(--yellow);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 900;
+  line-height: 1;
+  pointer-events: none;
+  box-shadow: 1.5px 1.5px 0 var(--ink);
 }
 
 .hcard-pill {
@@ -480,7 +566,9 @@ img.is-pokemon {
    COMMON BUTTONS, RIBBONS & OUTCOMES
 ========================================================= */
 .action-ribbon {
-  background: var(--red);
+  background:
+    radial-gradient(rgba(9, 9, 11, 0.14) 1px, transparent 1.2px) 0 0 / 7px 7px,
+    var(--red);
   color: #fff;
   border: 3px solid var(--ink);
   box-shadow: 4px 4px 0 var(--ink);
@@ -490,7 +578,9 @@ img.is-pokemon {
   letter-spacing: 0.07em;
   text-shadow: 2px 2px 0 var(--ink);
   text-align: center;
+  text-wrap: balance;
   line-height: 1.15;
+  transform: rotate(-0.6deg);
 }
 .compact-ribbon { font-size: clamp(0.84rem, 1.8dvh, 1.08rem); padding: 0.2rem 0.65rem; }
 
@@ -510,6 +600,15 @@ img.is-pokemon {
 }
 .comic-cta:hover:not(:disabled) { background: var(--yellow-hot); transform: translate(-2px, -2px); box-shadow: 7px 7px 0 var(--ink); }
 .comic-cta.secondary { background: var(--paper); color: var(--ink); }
+.comic-cta:disabled,
+.comic-btn-sm:disabled {
+  background: #334155;
+  color: #cbd5e1;
+  border-color: var(--ink);
+  opacity: 0.72;
+  filter: saturate(0.4);
+  box-shadow: 2px 2px 0 var(--ink);
+}
 
 .comic-btn-sm {
   border: 2.5px solid var(--ink);
@@ -619,6 +718,19 @@ img.is-pokemon {
 }
 .score-ribbon.threat { background: var(--red); }
 .score-ribbon.yours { background: var(--blue); }
+.score-vs-badge {
+  display: none;
+  padding: 0.06rem 0.34rem;
+  background: var(--yellow);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  box-shadow: 2px 2px 0 var(--ink);
+  font-family: var(--font-comic);
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  line-height: 1;
+}
 
 .stat-board-v4 {
   display: grid;
@@ -658,12 +770,24 @@ img.is-pokemon {
   overflow: hidden;
   transition: transform 0.14s ease, background-color 0.14s ease;
 }
-.stat-slot.open, .squad-slot.open { align-items: center; justify-content: center; gap: 0.12rem; }
+.stat-slot.open, .squad-slot.open {
+  align-items: center;
+  justify-content: center;
+  gap: 0.14rem;
+  background:
+    radial-gradient(rgba(9, 9, 11, 0.09) 1.2px, transparent 1.35px) 0 0 / 7px 7px,
+    linear-gradient(180deg, color-mix(in srgb, var(--stat-c, var(--yellow)) 20%, var(--paper)) 0%, var(--paper) 42%);
+  border-block-start: 4px solid var(--stat-c, var(--ink));
+}
 .stat-slot.open:hover:not(:disabled), .squad-slot.open:hover:not(:disabled) {
-  background: var(--yellow-hot);
+  background:
+    radial-gradient(rgba(9, 9, 11, 0.11) 1.2px, transparent 1.35px) 0 0 / 7px 7px,
+    var(--yellow-hot);
   transform: translate(-2px, -2px) scale(1.03);
 }
 .stat-slot.filled, .squad-slot.filled { background: var(--ink); cursor: default; }
+.stat-slot.filled[data-inspect-card] { cursor: pointer; }
+.stat-slot.filled[data-inspect-card]:hover:not(:disabled) { transform: translate(-1px, -2px); }
 .stat-slot.slam, .squad-slot.slam, .rank-slot-btn.slam, .crew-slot-btn.slam { animation: slotSlam 0.34s cubic-bezier(0.22, 1.55, 0.36, 1); }
 .stat-slot.tally-lit { border-color: var(--yellow-hot); box-shadow: 0 0 24px rgba(250, 204, 21, 0.95), 4px 4px 0 var(--ink); transform: scale(1.05); }
 
@@ -707,16 +831,17 @@ img.is-pokemon {
 .slot-plus {
   font-family: var(--font-comic);
   font-size: clamp(1.5rem, 3.6dvh, 2.3rem);
-  color: var(--yellow);
-  -webkit-text-stroke: 2px var(--ink);
+  color: var(--stat-c, var(--yellow));
+  -webkit-text-stroke: 2.2px var(--ink);
   paint-order: stroke fill;
+  text-shadow: 2px 2px 0 var(--ink);
   line-height: 1;
 }
-.slot-empty-lbl { font-family: var(--font-comic); font-size: clamp(0.68rem, 1.35dvh, 0.86rem); opacity: 0.75; }
+.slot-empty-lbl { font-family: var(--font-comic); font-size: clamp(0.66rem, 1.35dvh, 0.84rem); color: var(--ink); opacity: 0.86; letter-spacing: 0.04em; }
 
 /* =========================================================
    MODE 2: KILL / PROTECT + ANIMATED PLAY-BY-PLAY CLASH
-========================================================= */
+   ========================================================= */
 .kp-game {
   inline-size: 100%;
   block-size: 100%;
@@ -756,18 +881,21 @@ img.is-pokemon {
   border: 2.5px solid var(--ink);
   border-radius: 6px;
   padding: 0;
-  background: var(--paper);
+  background:
+    radial-gradient(rgba(9, 9, 11, 0.09) 1px, transparent 1.2px) 0 0 / 6px 6px,
+    var(--paper);
   box-shadow: 2.5px 2.5px 0 var(--ink);
   overflow: hidden;
   display: grid;
   place-items: center;
   flex: none;
 }
-.kp-slot.active-target { border-color: var(--yellow-hot); background: var(--yellow); transform: scale(1.1); }
+.kp-slot.active-target { border-color: var(--yellow-hot); background: var(--yellow); transform: scale(1.1); opacity: 1; }
 .kp-slot.pickable:hover:not(:disabled) { transform: scale(1.1); background: var(--yellow-hot); }
-.kp-slot.filled { background: var(--ink); cursor: default; }
+.kp-slot.filled { background: var(--ink); cursor: default; opacity: 1; }
+.kp-slot.filled[data-inspect-card] { cursor: pointer; }
 .kp-slot img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; object-position: center top; }
-.kp-slot-num-inside { font-family: var(--font-comic); font-size: 0.95rem; color: var(--ink); opacity: 0.7; }
+.kp-slot-num-inside { font-family: var(--font-comic); font-size: 0.95rem; color: var(--ink); opacity: 0.75; }
 
 .kp-mini-name {
   font-family: var(--font-comic);
@@ -782,6 +910,7 @@ img.is-pokemon {
 }
 
 .kp-divider { margin-block: 0.14rem; display: flex; flex-direction: column; gap: 0.06rem; }
+.kp-div-short { display: none; }
 .kp-divider-top, .kp-divider-bot {
   font-family: var(--font-comic);
   font-size: clamp(0.74rem, 1.55dvh, 0.95rem);
@@ -825,6 +954,7 @@ img.is-pokemon {
   font-size: clamp(0.9rem, 2dvh, 1.2rem);
   letter-spacing: 0.07em;
   text-align: center;
+  text-wrap: balance;
 }
 .kp-phase-tag.kill { background: var(--red); color: #fff; }
 .kp-phase-tag.protect { background: var(--blue); color: #fff; }
@@ -879,6 +1009,8 @@ img.is-pokemon {
 .kp-pair-side { display: flex; align-items: center; gap: 0.32rem; min-inline-size: 0; }
 .kp-pair-side.right { justify-content: flex-end; text-align: right; }
 .kp-pair-img { inline-size: 32px; block-size: 32px; border-radius: 5px; border: 2px solid var(--ink); overflow: hidden; flex: none; background: #0f172a; }
+.kp-pair-img[data-inspect-card] { cursor: pointer; }
+.kp-pair-img[data-inspect-card]:hover { border-color: var(--yellow); }
 .kp-pair-img img { inline-size: 100%; block-size: 100%; object-fit: cover; object-position: center top; }
 .kp-pair-name { font-family: var(--font-comic); font-size: 0.86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .kp-pair-pts { font-family: var(--font-mono); font-size: 0.78rem; color: var(--yellow); flex: none; }
@@ -936,7 +1068,9 @@ img.is-pokemon {
   padding: 0.25rem 0.6rem 0.25rem 0.45rem;
   border: 3px solid var(--ink);
   border-radius: 8px;
-  background: rgba(254, 243, 199, 0.94);
+  background:
+    radial-gradient(rgba(9, 9, 11, 0.07) 1.1px, transparent 1.25px) 0 0 / 7px 7px,
+    rgba(254, 243, 199, 0.96);
   color: var(--ink);
   box-shadow: 4px 4px 0 var(--ink);
   text-align: left;
@@ -945,7 +1079,9 @@ img.is-pokemon {
 }
 .rank-slot-btn.compact-10 { min-block-size: 0; padding: 0.2rem 0.42rem; gap: 0.36rem; }
 .rank-slot-btn.open:hover:not(:disabled) { background: var(--yellow-hot); transform: translate(-2px, -2px); }
-.rank-slot-btn.filled { background: rgba(15, 23, 42, 0.94); color: #fff; cursor: default; }
+.rank-slot-btn.filled { background: rgba(15, 23, 42, 0.96); color: #fff; cursor: default; opacity: 1; }
+.rank-slot-btn.filled[data-inspect-card] { cursor: pointer; }
+.rank-slot-btn.filled[data-inspect-card]:hover:not(:disabled) { transform: translate(-1px, -1px); border-color: var(--yellow); }
 
 .rank-medal {
   inline-size: clamp(32px, 5.2dvh, 46px);
@@ -1168,23 +1304,24 @@ img.is-pokemon {
 /* MODE 7: $15 DREAM TEAM */
 .budget-stage { justify-content: stretch; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 0.42rem; }
 .budget-hud {
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  grid-template-areas: "wallet tools fight";
   align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+  gap: 0.4rem 0.65rem;
   background: var(--panel);
   border: 3px solid var(--ink);
   border-radius: 9px;
   padding: 0.35rem 0.7rem;
   box-shadow: 4px 4px 0 var(--ink);
 }
-.budget-wallet { display: flex; align-items: baseline; gap: 0.4rem; }
-.wallet-label { font-family: var(--font-comic); font-size: 0.95rem; color: #cbd5e1; }
+.budget-wallet { grid-area: wallet; display: flex; align-items: baseline; gap: 0.38rem; min-inline-size: 0; }
+.wallet-label { font-family: var(--font-comic); font-size: 0.95rem; color: #cbd5e1; white-space: nowrap; }
 .wallet-amt { font-family: var(--font-comic); font-size: 1.75rem; color: var(--green); line-height: 1; }
 .wallet-amt.empty { color: var(--yellow); }
-.wallet-sub { font-family: var(--font-mono); font-size: 0.76rem; color: #94a3b8; }
-.budget-actions { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.wallet-sub { font-family: var(--font-mono); font-size: 0.74rem; color: #94a3b8; white-space: nowrap; }
+.budget-tools { grid-area: tools; display: flex; gap: 0.32rem; align-items: center; }
+.budget-fight-btn { grid-area: fight; }
 
 .budget-grid {
   display: grid;
@@ -1375,18 +1512,26 @@ img.is-pokemon {
   padding: 0.42rem 0.55rem;
   border: 3px solid var(--ink);
   border-radius: 9px;
-  background: rgba(254, 243, 199, 0.94);
+  background:
+    radial-gradient(rgba(9, 9, 11, 0.08) 1.2px, transparent 1.35px) 0 0 / 7px 7px,
+    rgba(254, 243, 199, 0.96);
   color: var(--ink);
   box-shadow: 4px 4px 0 var(--ink);
   text-align: left;
   min-block-size: 0;
 }
-.crew-slot-btn.threat.open { background: rgba(254, 226, 226, 0.94); }
+.crew-slot-btn.threat.open {
+  background:
+    radial-gradient(rgba(185, 28, 28, 0.12) 1.2px, transparent 1.35px) 0 0 / 7px 7px,
+    rgba(254, 226, 226, 0.96);
+}
 .crew-slot-btn.open:hover:not(:disabled) { background: var(--yellow-hot); transform: translate(-2px, -2px); }
-.crew-slot-btn.filled { background: rgba(15, 23, 42, 0.94); color: #fff; cursor: default; }
+.crew-slot-btn.filled { background: rgba(15, 23, 42, 0.96); color: #fff; cursor: default; opacity: 1; }
+.crew-slot-btn.filled[data-inspect-card] { cursor: pointer; }
+.crew-slot-btn.filled[data-inspect-card]:hover:not(:disabled) { transform: translate(-1px, -2px); border-color: var(--yellow); }
 .crew-slot-btn.threat.filled { border-color: var(--red-bright); }
-.crew-role-head { display: flex; justify-content: space-between; align-items: center; font-family: var(--font-comic); font-size: clamp(0.88rem, 1.9dvh, 1.15rem); gap: 0.25rem; }
-.crew-side-tag { font-size: 0.66rem; padding: 0.04rem 0.34rem; border-radius: 4px; border: 1.5px solid var(--ink); }
+.crew-role-head { display: flex; justify-content: space-between; align-items: center; font-family: var(--font-comic); font-size: clamp(0.84rem, 1.8dvh, 1.12rem); gap: 0.25rem; }
+.crew-side-tag { font-size: 0.64rem; padding: 0.04rem 0.32rem; border-radius: 4px; border: 1.5px solid var(--ink); flex: none; }
 .crew-side-tag.ally { background: var(--sky); color: var(--ink); }
 .crew-side-tag.threat { background: var(--red); color: #fff; }
 .crew-filled-row { display: flex; align-items: center; gap: 0.45rem; flex: 1; min-block-size: 0; }
@@ -1395,7 +1540,35 @@ img.is-pokemon {
 .crew-char-meta { display: flex; flex-direction: column; min-inline-size: 0; }
 .crew-char-meta strong { font-family: var(--font-comic); font-size: clamp(0.95rem, 2dvh, 1.25rem); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crew-char-meta span { font-family: var(--font-mono); font-size: 0.72rem; color: var(--yellow); }
-.crew-empty-hint { font-size: 0.74rem; font-weight: 700; opacity: 0.78; }
+.crew-empty-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.16rem;
+  text-align: center;
+  padding-block: 0.2rem;
+}
+.crew-empty-emblem {
+  font-size: clamp(1.5rem, 4.2dvh, 2.3rem);
+  line-height: 1;
+  opacity: 0.72;
+  filter: drop-shadow(2px 2px 0 rgba(9, 9, 11, 0.2));
+}
+.crew-empty-cta {
+  padding: 0.06rem 0.45rem;
+  border-radius: 5px;
+  border: 2px solid var(--ink);
+  background: var(--yellow);
+  color: var(--ink);
+  font-family: var(--font-comic);
+  font-size: clamp(0.7rem, 1.45dvh, 0.86rem);
+  letter-spacing: 0.06em;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.crew-slot-btn.threat.open .crew-empty-cta { background: var(--red); color: #fff; }
+.crew-empty-hint { font-size: 0.68rem; font-weight: 700; color: #334155; line-height: 1.15; }
 
 /* MODE 11: SPOT THE FRAUD (5s FUSE + 4 BIG CARDS) */
 .fraud-fuse-wrap { display: flex; align-items: center; gap: 0.55rem; inline-size: 100%; max-inline-size: 460px; }
@@ -1560,7 +1733,22 @@ dialog.comic-dialog::backdrop {
   flex: none;
 }
 
-.modal-body { padding: 0.85rem 0.95rem; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 0.8rem; }
+.modal-body {
+  padding: 0.85rem 0.95rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: flex;
+  flex-direction: column;
+  gap: 0.8rem;
+  background:
+    linear-gradient(#0f172a 30%, rgba(15, 23, 42, 0)) center top,
+    linear-gradient(rgba(15, 23, 42, 0), #0f172a 70%) center bottom,
+    radial-gradient(farthest-side at 50% 0, rgba(9, 9, 11, 0.7), rgba(9, 9, 11, 0)) center top,
+    radial-gradient(farthest-side at 50% 100%, rgba(250, 204, 21, 0.24), rgba(9, 9, 11, 0)) center bottom;
+  background-repeat: no-repeat;
+  background-size: 100% 24px, 100% 24px, 100% 12px, 100% 14px;
+  background-attachment: local, local, scroll, scroll;
+}
 
 .dex-launch-btn {
   display: flex;
@@ -1570,16 +1758,18 @@ dialog.comic-dialog::backdrop {
   padding: 0.75rem 0.95rem;
   border: 3.5px solid var(--ink);
   border-radius: 10px;
-  background: linear-gradient(135deg, #2563eb, #7c3aed);
+  background:
+    radial-gradient(rgba(9, 9, 11, 0.16) 1.2px, transparent 1.35px) 0 0 / 8px 8px,
+    linear-gradient(135deg, #dc2626 0%, #991b1b 100%);
   color: #fff;
   box-shadow: 5px 5px 0 var(--ink);
   text-align: left;
 }
 .dex-launch-btn:hover { transform: translate(-2px, -2px); box-shadow: 7px 7px 0 var(--ink); }
 .dex-launch-left { display: flex; flex-direction: column; gap: 0.14rem; }
-.dex-launch-left strong { font-family: var(--font-comic); font-size: 1.32rem; letter-spacing: 0.06em; color: var(--yellow); }
-.dex-launch-left small { font-family: var(--font-mono); font-size: 0.74rem; color: #e2e8f0; }
-.dex-launch-arrow { font-family: var(--font-comic); font-size: 1.8rem; color: var(--yellow); }
+.dex-launch-left strong { font-family: var(--font-comic); font-size: 1.32rem; letter-spacing: 0.06em; color: var(--yellow); text-shadow: 2px 2px 0 var(--ink); }
+.dex-launch-left small { font-family: var(--font-mono); font-size: 0.74rem; color: #fef3c7; }
+.dex-launch-arrow { font-family: var(--font-comic); font-size: 1.8rem; color: var(--yellow); text-shadow: 2px 2px 0 var(--ink); }
 
 .settings-section { display: flex; flex-direction: column; gap: 0.42rem; }
 .settings-label { font-family: var(--font-comic); font-size: 0.95rem; color: var(--yellow); letter-spacing: 0.08em; }
@@ -1899,69 +2089,184 @@ dialog.comic-dialog::backdrop {
   .comic-page-frame { inset: 3px; }
   .comic-header { gap: 0.28rem; }
   .header-left { gap: 0.28rem; }
-  .dracs-home-btn { padding: 0.16rem 0.36rem; min-block-size: 34px; }
+  .dracs-home-btn { padding: 0.16rem 0.42rem; min-block-size: 38px; }
   .site-logo { font-size: 1.24rem; }
-  .header-tools { gap: 0.22rem; }
-  .tool-pill { padding: 0.16rem 0.42rem; font-size: 0.78rem; min-block-size: 34px; }
-  .mode-tab { min-block-size: 34px; padding: 0.18rem 0.6rem; font-size: 0.85rem; }
-  .mode-all-btn { min-block-size: 34px; padding: 0.18rem 0.46rem; font-size: 0.85rem; }
+  .header-tools { gap: 0.24rem; }
+  .tool-pill { padding: 0.16rem 0.46rem; font-size: 0.78rem; min-block-size: 38px; }
+  .mode-tab { min-block-size: 38px; padding: 0.18rem 0.6rem; font-size: 0.86rem; }
+  .mode-all-btn { min-block-size: 38px; padding: 0.18rem 0.44rem; font-size: 0.85rem; }
 }
 
 @container stage (inline-size < 720px) {
-  /* 7-Stat Roll on Phone: Bigger Boss & Draw Cards + Zero Clipping! */
+  /* Compact card badges so faces stay unobstructed on small phones */
+  .hcard-lg .uni-badge,
+  .hcard-md .uni-badge,
+  .hcard-sm .uni-badge,
+  .hcard-lg .poke-type-pill,
+  .hcard-md .poke-type-pill,
+  .hcard-sm .poke-type-pill {
+    font-size: 0.56rem;
+    padding: 0.01rem 0.24rem;
+    border-width: 1.5px;
+    box-shadow: 1.5px 1.5px 0 var(--ink);
+  }
+  .hcard-inspect-hint {
+    inline-size: 16px;
+    block-size: 16px;
+    font-size: 0.56rem;
+  }
+
+  /* 7-Stat Roll on Phone: Symmetrical Boss + Live Score + Draw Card + Full-Width Controls */
   .stat-game-v4 {
-    gap: 0.35rem;
+    gap: 0.34rem;
     overflow: hidden;
+    align-content: center;
   }
   .stat-top-bar {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: auto minmax(60px, 1fr) auto;
     align-items: center;
-    justify-content: center;
-    gap: 0.4rem;
+    gap: 0.32rem 0.36rem;
     inline-size: 100%;
     max-inline-size: 100%;
   }
-  .score-compact { display: none; }
-  .boss-compact { flex: none; }
-  .boss-compact .hcard-md { inline-size: clamp(104px, 30cqi, 132px); }
-  .stat-center-dock { flex: 1 1 200px; min-inline-size: 0; max-inline-size: 100%; }
-  .draw-dock-row {
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 0.4rem;
-    inline-size: 100%;
+  .stat-top-bar:has(.outcome-banner) {
+    grid-template-columns: auto minmax(0, 1fr);
   }
-  .draw-dock-row .hcard-lg { inline-size: clamp(108px, 31cqi, 136px); }
-  .draw-dock-controls {
-    flex: 1 1 100%;
+  .stat-top-bar:has(.outcome-banner) .score-compact {
+    display: none;
+  }
+  .stat-top-bar:has(.draw-dock-row) .stat-center-dock,
+  .stat-top-bar:has(.draw-dock-row) .draw-dock-row {
+    display: contents;
+  }
+  .boss-compact { grid-column: 1; grid-row: 1; justify-self: start; flex: none; }
+  .boss-compact .hcard-md { inline-size: clamp(102px, 31cqi, 128px); }
+  .score-compact {
+    display: flex;
+    grid-column: 2;
+    grid-row: 1;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.2rem;
+    min-inline-size: 0;
+  }
+  .score-big {
+    font-size: clamp(1.25rem, 5cqi, 1.75rem);
+    -webkit-text-stroke: 2px var(--ink);
+    text-shadow: 2px 2px 0 var(--ink);
+  }
+  .score-ribbon {
+    font-size: 0.6rem;
+    padding: 0.06rem 0.32rem;
+    box-shadow: 2px 2px 0 var(--ink);
+  }
+  .score-vs-badge { display: inline-block; }
+  .stat-top-bar:has(.draw-dock-row) #stat-draw-frame {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+    inline-size: clamp(102px, 31cqi, 128px);
+  }
+  .stat-top-bar:has(.draw-dock-row) .draw-dock-controls {
+    grid-column: 1 / -1;
+    grid-row: 2;
     inline-size: 100%;
     gap: 0.26rem;
   }
+  .stat-center-dock { min-inline-size: 0; max-inline-size: 100%; }
   .draw-dock-controls .compact-ribbon { display: none; }
-  .diff-mini-bar { inline-size: 100%; }
-  .diff-mini-btn { font-size: 0.72rem; padding: 0.14rem 0.24rem; }
+  .diff-mini-bar { inline-size: 100%; gap: 0.24rem; }
+  .diff-mini-btn { min-block-size: 34px; font-size: 0.76rem; padding: 0.16rem 0.26rem; }
   .dock-btn-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 0.3rem; inline-size: 100%; }
-  .dock-btn-pair .comic-btn-sm { inline-size: 100%; min-block-size: 32px; font-size: 0.82rem; padding: 0.14rem 0.35rem; }
+  .dock-btn-pair .comic-btn-sm { inline-size: 100%; min-block-size: 36px; font-size: 0.84rem; padding: 0.16rem 0.35rem; }
   .stat-row.row-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.26rem; }
   .stat-row.row-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.26rem; }
-  .stat-board-v4 { gap: 0.26rem; }
-  .slot-empty-lbl { font-size: 0.62rem; }
-  .hcard-name { font-size: clamp(0.82rem, 2.5cqi, 1.05rem); }
+  .stat-board-v4 { gap: 0.28rem; max-block-size: min(100%, 420px); }
+  .slot-empty-lbl { font-size: 0.6rem; }
+  .hcard-name { font-size: clamp(0.8rem, 2.5cqi, 1.02rem); }
 
-  /* Kill / Protect on Phone */
-  .kp-game { grid-template-columns: minmax(96px, 116px) minmax(0, 1fr); gap: 0.45rem; }
-  .kp-mini-name { display: none; }
-  .kp-stage .hcard-xl { inline-size: clamp(128px, 46cqi, 185px); }
-  .kp-pair-name { font-size: 0.72rem; }
-  .kp-pair-img { inline-size: 24px; block-size: 24px; }
+  /* Kill / Protect on Phone: clean short dividers in draft, FULL-WIDTH 5v5 clash! */
+  .kp-game:not(.is-clash-phase) {
+    grid-template-columns: minmax(76px, 92px) minmax(0, 1fr);
+    gap: 0.42rem;
+    align-items: center;
+  }
+  .kp-game:not(.is-clash-phase) .kp-ladder { align-items: center; }
+  .kp-game:not(.is-clash-phase) .kp-mini-name { display: none; }
+  .kp-game:not(.is-clash-phase) .kp-div-full { display: none; }
+  .kp-game:not(.is-clash-phase) .kp-div-short {
+    display: inline-block;
+    font-size: 0.68rem;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+  .kp-game:not(.is-clash-phase) .kp-divider { align-items: center; inline-size: 100%; }
+  .kp-game:not(.is-clash-phase) .kp-divider-beam { inline-size: 92%; }
+  .kp-game:not(.is-clash-phase) .kp-slot { inline-size: clamp(32px, 4.6dvh, 42px); }
+  .kp-game:not(.is-clash-phase) .kp-stage .hcard-xl { inline-size: clamp(138px, 46cqi, 196px); }
+  .kp-game:not(.is-clash-phase) .kp-controls { flex-direction: column; inline-size: 100%; max-inline-size: 240px; gap: 0.36rem; }
+  .kp-game:not(.is-clash-phase) .kp-controls .comic-cta { min-block-size: 44px; inline-size: 100%; }
+  .verdict-pill { min-block-size: 36px; font-size: 0.82rem; padding: 0.16rem 0.5rem; }
+  .submode-pill { min-block-size: 38px; font-size: 0.88rem; padding: 0.18rem 0.6rem; }
 
-  /* Blind Rank 5 & 10 on Phone — ZERO OVERLAP */
+  .kp-game.is-clash-phase {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0.38rem;
+    align-items: stretch;
+  }
+  .kp-game.is-clash-phase .kp-ladder {
+    flex-direction: row;
+    align-items: center;
+    justify-content: center;
+    gap: 0.28rem;
+    block-size: auto;
+    padding: 0.26rem 0.34rem;
+    background: rgba(15, 23, 42, 0.88);
+    border: 2.5px solid var(--ink);
+    border-radius: 8px;
+    box-shadow: 3px 3px 0 var(--ink);
+  }
+  .kp-game.is-clash-phase .kp-group {
+    flex-direction: row;
+    gap: 0.16rem;
+  }
+  .kp-game.is-clash-phase .kp-slot-row { gap: 0; }
+  .kp-game.is-clash-phase .kp-num,
+  .kp-game.is-clash-phase .kp-mini-name,
+  .kp-game.is-clash-phase .kp-divider-top,
+  .kp-game.is-clash-phase .kp-divider-bot { display: none; }
+  .kp-game.is-clash-phase .kp-divider { margin: 0; }
+  .kp-game.is-clash-phase .kp-divider-beam { inline-size: 3px; block-size: 26px; }
+  .kp-game.is-clash-phase .kp-slot {
+    inline-size: clamp(24px, 7cqi, 30px);
+    border-width: 2px;
+    box-shadow: 1.5px 1.5px 0 var(--ink);
+  }
+  .kp-game.is-clash-phase .kp-stage {
+    justify-content: flex-start;
+    inline-size: 100%;
+    overflow-y: auto;
+    padding-block-end: 0.2rem;
+  }
+  .kp-clash-panel { padding: 0.48rem 0.52rem; gap: 0.36rem; }
+  .kp-clash-head { gap: 0.28rem; justify-content: center; }
+  .kp-clash-title { font-size: 0.96rem; order: -1; flex: 1 1 100%; text-align: center; }
+  .kp-pair-row { padding: 0.22rem 0.32rem; gap: 0.26rem; }
+  .kp-pair-side { gap: 0.22rem; }
+  .kp-pair-name { font-size: 0.78rem; }
+  .kp-pair-img { inline-size: 28px; block-size: 28px; }
+  .kp-pair-pts { font-size: 0.72rem; }
+  .kp-pair-badge { font-size: 0.68rem; padding: 0.08rem 0.28rem; }
+
+  /* Blind Rank 5 & 10 on Phone — ZERO OVERLAP + SINGLE-ROW STAT PILLS */
   .rank-game, .rank-game.is-rank-10 {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     align-items: stretch;
-    gap: 0.4rem;
+    gap: 0.36rem;
     overflow: hidden;
   }
   .rank-right {
@@ -1971,14 +2276,28 @@ dialog.comic-dialog::backdrop {
     justify-content: flex-start;
     inline-size: 100%;
     max-inline-size: 100%;
-    gap: 0.55rem;
+    gap: 0.48rem;
   }
-  .rank-right .hcard-lg, .rank-right .hcard-md { inline-size: clamp(88px, 26cqi, 118px); }
-  .rank-right-meta { flex: 1 1 0; min-inline-size: 0; align-items: stretch; gap: 0.28rem; }
-  .rank-ribbon { font-size: clamp(0.72rem, 3.2cqi, 0.9rem); padding: 0.2rem 0.45rem; }
-  .rank-skip-btn { min-block-size: 36px; padding: 0.22rem 0.5rem; font-size: 0.88rem; }
-  .rank-ladder { block-size: 100%; gap: 0.26rem; }
-  .rank-slot-btn { flex: 1 1 0; min-block-size: 0; padding: 0.2rem 0.45rem; gap: 0.45rem; }
+  .rank-right .hcard-lg, .rank-right .hcard-md { inline-size: clamp(86px, 25cqi, 114px); }
+  .rank-right-meta { flex: 1 1 0; min-inline-size: 0; align-items: stretch; gap: 0.24rem; }
+  .rank-size-bar {
+    display: grid;
+    grid-template-columns: 1fr 1fr 1.25fr;
+    gap: 0.2rem;
+    inline-size: 100%;
+  }
+  .size-pill { min-block-size: 34px; font-size: 0.74rem; padding: 0.14rem 0.24rem; white-space: nowrap; }
+  .statrank-pills {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(0, 1fr));
+    gap: 0.16rem;
+    inline-size: 100%;
+  }
+  .sr-pill { min-block-size: 34px; font-size: 0.7rem; padding: 0.12rem 0.1rem; text-align: center; }
+  .rank-ribbon { font-size: clamp(0.68rem, 3cqi, 0.86rem); padding: 0.18rem 0.4rem; }
+  .rank-skip-btn { min-block-size: 36px; padding: 0.2rem 0.5rem; font-size: 0.86rem; }
+  .rank-ladder { block-size: 100%; gap: 0.24rem; }
+  .rank-slot-btn { flex: 1 1 0; min-block-size: 0; padding: 0.18rem 0.42rem; gap: 0.42rem; }
   .rank-ladder.ladder-10 .rank-slot-sub { display: none; }
   .rank-ladder.ladder-10 .rank-verdict-pill { font-size: 0.6rem; padding: 0.08rem 0.26rem; }
 
@@ -1992,14 +2311,31 @@ dialog.comic-dialog::backdrop {
   .hilo-side .hcard-xl { inline-size: min(40cqi, clamp(120px, 26dvh, 175px)); }
   .gauntlet-vs { font-size: 1.55rem; }
 
-  /* $15 Dream Team on Phone: 3 cols x 5 rows! */
+  /* $15 Dream Team on Phone: compact 2-row HUD reclaims portrait height */
   .budget-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     grid-template-rows: repeat(5, minmax(0, 1fr));
     gap: 0.26rem;
   }
-  .budget-hud { padding: 0.28rem 0.48rem; }
+  .budget-hud {
+    grid-template-columns: 1fr auto;
+    grid-template-areas:
+      "wallet fight"
+      "tools tools";
+    padding: 0.26rem 0.42rem;
+    gap: 0.24rem 0.35rem;
+  }
+  .wallet-sub-full { display: none; }
   .wallet-amt { font-size: 1.38rem; }
+  .budget-tools {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.24rem;
+    inline-size: 100%;
+  }
+  .budget-tools .comic-btn-sm { min-block-size: 32px; font-size: 0.8rem; padding: 0.12rem 0.3rem; }
+  .budget-fight-btn { min-block-size: 34px; font-size: 0.84rem; padding: 0.14rem 0.52rem; }
+  .bcard-price { font-size: 0.72rem; padding: 0.01rem 0.26rem; }
   .raid-boss-grid { gap: 0.3rem; }
   .raid-boss-card .hcard-sm, .raid-squad-strip .hcard-sm { inline-size: clamp(66px, 21cqi, 94px); }
 
@@ -2013,8 +2349,11 @@ dialog.comic-dialog::backdrop {
   .crew-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: repeat(3, minmax(0, 1fr));
-    gap: 0.32rem;
+    gap: 0.3rem;
   }
+  .crew-slot-btn { padding: 0.34rem 0.42rem; }
+  .crew-role-head { font-size: 0.78rem; }
+  .crew-side-tag { font-size: 0.56rem; padding: 0.02rem 0.24rem; }
   .crew-draw-bar .hcard-md { inline-size: clamp(86px, 25cqi, 114px); }
   .crew-thumb { inline-size: 42px; block-size: 42px; }
 
@@ -2677,8 +3016,30 @@ html[data-holo-fx="off"] .tier-foil-glint {
 
 @media (max-width: 520px) {
   .site-logo { font-size: 1.12rem; }
-  .cat-picker-btn { font-size: 0.74rem; padding: 0.12rem 0.36rem; }
-  .header-right { gap: 0.24rem; }
+  .cat-trigger-btn { font-size: 0.74rem; padding: 0.12rem 0.4rem; }
+  .header-tools { gap: 0.24rem; }
+}
+
+/* Keep filled cards and active roulette target crisp & full-contrast even if temporarily disabled */
+.stat-slot.filled:disabled,
+.crew-slot-btn.filled:disabled,
+.rank-slot-btn.filled:disabled,
+.kp-slot.filled:disabled,
+.kp-slot.active-target:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.kp-slot:not(.filled):disabled {
+  opacity: 0.88;
+}
+
+/* Subtle dark ink shadow so yellow emoji icons stand out on yellow active buttons/tabs */
+.submode-pill[aria-pressed="true"],
+.size-pill[aria-pressed="true"],
+.comic-btn-sm.primary:not(:disabled),
+.comic-cta:not(.secondary):not(:disabled),
+.tier-tag-legendary {
+  text-shadow: 0.5px 0.5px 0 rgba(9, 9, 11, 0.35);
 }
 
 /* =========================================================

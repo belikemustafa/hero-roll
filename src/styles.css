@@ -101,7 +101,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   z-index: 10;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
   block-size: 100dvb;
   inline-size: 100%;
   max-inline-size: 100%;
@@ -3607,8 +3607,660 @@ html[data-holo-fx="off"] .tier-foil-glint {
   }
 }
 
+/* =========================================================
+   SLIM HEADER + OFF-SCREEN GAME SELECTOR + UNIVERSAL RESTART
+========================================================= */
+.sidebar-menu-btn {
+  background: #1e293b;
+  color: var(--yellow);
+  padding: 0.18rem 0.56rem;
+}
+.sidebar-menu-btn:hover { background: var(--yellow); color: var(--ink); }
+.menu-bars { font-size: 1.05rem; line-height: 1; }
+
+.mode-picker-btn {
+  background: var(--yellow);
+  color: var(--ink);
+  padding: 0.18rem 0.62rem;
+  max-inline-size: 48vw;
+}
+.mode-picker-btn #activeModeBtnText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mode-caret { font-size: 0.78rem; opacity: 0.8; flex: none; }
+
+.restart-pill {
+  background: var(--red);
+  color: #fff;
+  padding: 0.18rem 0.56rem;
+}
+.restart-pill:hover { background: var(--red-bright); color: #fff; }
+
+/* =========================================================
+   SLIDE-OUT SIDEBAR DRAWER (CATEGORIES + SETTINGS + DIFFICULTY)
+========================================================= */
+@keyframes sidebarSlideIn {
+  from { transform: translateX(-100%); opacity: 0.6; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes sidebarSlideOut {
+  from { transform: translateX(0); opacity: 1; }
+  to { transform: translateX(-100%); opacity: 0; }
+}
+.comic-sidebar-drawer {
+  margin: 0;
+  padding: 0;
+  inset-inline-start: 0;
+  inset-inline-end: auto;
+  inset-block: 0;
+  inline-size: min(380px, 90vw);
+  max-inline-size: 92vw;
+  block-size: 100dvb;
+  max-block-size: 100dvb;
+  border: 0;
+  border-inline-end: 4px solid var(--yellow);
+  border-radius: 0 14px 14px 0;
+  background: #0f172a;
+  color: #f8fafc;
+  box-shadow: 10px 0 36px rgba(0, 0, 0, 0.72);
+  overflow: hidden;
+}
+.comic-sidebar-drawer[open] {
+  display: flex;
+  flex-direction: column;
+  animation: sidebarSlideIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.comic-sidebar-drawer[data-closing="true"] {
+  animation: sidebarSlideOut 0.16s ease-in forwards;
+}
+.comic-sidebar-drawer::backdrop {
+  background: rgba(2, 6, 23, 0.72);
+  backdrop-filter: blur(4px);
+}
+.sidebar-head {
+  flex: none;
+  background: #1e293b;
+  border-block-end: 3px solid var(--ink);
+}
+.sidebar-body {
+  flex: 1 1 0;
+  min-block-size: 0;
+  overflow-y: auto;
+  padding: 0.75rem 0.85rem 1.1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+.sidebar-sec-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+.sidebar-mini-link {
+  border: 2px solid var(--ink);
+  border-radius: 5px;
+  background: #1e293b;
+  color: var(--yellow);
+  padding: 0.08rem 0.45rem;
+  font-family: var(--font-comic);
+  font-size: 0.74rem;
+  letter-spacing: 0.05em;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.sidebar-mini-link:hover { background: var(--yellow); color: var(--ink); }
+.sidebar-cat-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.38rem;
+}
+.sidebar-cat-tile {
+  padding: 0.42rem 0.24rem;
+  min-block-size: 74px;
+}
+.sidebar-cat-tile .cat-icon { font-size: 1.25rem; }
+.sidebar-cat-tile .cat-name { font-size: 0.82rem; }
+.sidebar-cat-tile .cat-count { font-size: 0.62rem; }
+.sidebar-toggle-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* =========================================================
+   7-STAT ROLL / 6-STAT RAID REFINEMENTS:
+   BIGGER BOSS CARD · FULL-WORD STAT LABELS · SLIGHTLY SMALLER SLOTS
+========================================================= */
+.boss-compact .boss-hero-card {
+  inline-size: clamp(154px, 27dvh, 224px);
+}
+.stat-board-v4 {
+  max-block-size: min(350px, 49dvh);
+  align-self: center;
+  inline-size: 100%;
+}
+.stat-row.row-4 { grid-template-columns: repeat(4, minmax(0, 146px)); }
+.stat-row.row-3 { grid-template-columns: repeat(3, minmax(0, 146px)); }
+.stat-col-label {
+  font-size: clamp(0.68rem, 1.45dvh, 0.9rem);
+  padding: 0.05rem 0.4rem;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  max-inline-size: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* =========================================================
+   KILL / PROTECT REFINEMENT: BIGGER SIDE NUMBER LADDER
+========================================================= */
+.kp-game {
+  grid-template-columns: minmax(205px, 295px) minmax(0, 1fr);
+}
+.kp-num {
+  font-size: clamp(1.32rem, 2.85dvh, 1.85rem);
+  inline-size: 1.95rem;
+}
+.kp-slot {
+  inline-size: clamp(42px, 6.4dvh, 56px);
+}
+.kp-slot-num-inside { font-size: 1.15rem; }
+
+/* =========================================================
+   BLIND RANKING REFINEMENT: BIGGER CARD
+========================================================= */
+.rank-right .hcard-xl {
+  inline-size: clamp(194px, 36dvh, 280px);
+}
+.rank-right .hcard-lg {
+  inline-size: clamp(160px, 29dvh, 228px);
+}
+
+/* Mobile refinements inside @container stage */
+@container stage (inline-size < 720px) {
+  /* 7-Stat Roll on Phone: Bigger Boss + Slightly Smaller Slots + Crisp Full Words */
+  .boss-compact .boss-hero-card {
+    inline-size: clamp(122px, 36cqi, 148px);
+  }
+  .stat-top-bar:has(.draw-dock-row) #stat-draw-frame {
+    inline-size: clamp(98px, 29cqi, 124px);
+  }
+  .stat-board-v4 {
+    max-block-size: min(100%, 355px);
+    align-self: center;
+  }
+  .stat-row.row-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.24rem; }
+  .stat-row.row-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.24rem; }
+  .stat-col-label {
+    font-size: clamp(0.5rem, 2.2cqi, 0.72rem);
+    padding: 0.04rem 0.2rem;
+    letter-spacing: 0.02em;
+  }
+
+  /* Kill / Protect on Phone: Bigger Side Number Column */
+  .kp-game:not(.is-clash-phase) {
+    grid-template-columns: minmax(112px, 134px) minmax(0, 1fr);
+    gap: 0.48rem;
+  }
+  .kp-game:not(.is-clash-phase) .kp-num {
+    font-size: 1.32rem;
+    inline-size: 1.65rem;
+  }
+  .kp-game:not(.is-clash-phase) .kp-slot {
+    inline-size: clamp(44px, 5.7dvh, 52px);
+  }
+  .kp-game:not(.is-clash-phase) .kp-slot-num-inside {
+    font-size: 1.08rem;
+  }
+
+  /* Blind Rank on Phone: Bigger Drawn Card */
+  .rank-right .hcard-xl,
+  .rank-right .hcard-lg {
+    inline-size: clamp(134px, 38cqi, 168px);
+  }
+}
+
+/* =========================================================
+   NEW MODE 8: DREAM LEAGUE (1-4P PASS & PLAY + LIVE LEAGUE)
+========================================================= */
+.team-c-0 { --team-c: #38bdf8; }
+.team-c-1 { --team-c: #f43f5e; }
+.team-c-2 { --team-c: #4ade80; }
+.team-c-3 { --team-c: #facc15; }
+.team-txt-0 { color: #38bdf8; }
+.team-txt-1 { color: #f43f5e; }
+.team-txt-2 { color: #4ade80; }
+.team-txt-3 { color: #facc15; }
+
+.league-setup-stage,
+.league-final-stage {
+  display: grid;
+  place-items: center;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: hidden;
+}
+
+.league-setup-card {
+  inline-size: 100%;
+  max-inline-size: 560px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 4px solid var(--yellow);
+  border-radius: 14px;
+  box-shadow: 7px 7px 0 var(--ink);
+  padding: clamp(0.85rem, 2dvh, 1.35rem) clamp(0.9rem, 2.5vw, 1.4rem);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: clamp(0.5rem, 1.3dvh, 0.85rem);
+  text-align: center;
+}
+.league-setup-kicker {
+  background: var(--red);
+  color: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  padding: 0.14rem 0.65rem;
+  font-family: var(--font-comic);
+  font-size: 0.82rem;
+  letter-spacing: 0.06em;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.league-setup-title {
+  margin: 0;
+  font-family: var(--font-comic);
+  font-size: clamp(1.85rem, 4.5dvh, 2.6rem);
+  letter-spacing: 0.07em;
+  color: var(--yellow);
+  -webkit-text-stroke: 2px var(--ink);
+  paint-order: stroke fill;
+  line-height: 1;
+}
+.league-setup-sub {
+  margin: 0;
+  font-size: 0.82rem;
+  line-height: 1.35;
+  color: #cbd5e1;
+  max-inline-size: 460px;
+}
+.league-setup-block {
+  inline-size: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+}
+.league-setup-lbl {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #94a3b8;
+  letter-spacing: 0.06em;
+}
+.league-pcount-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.42rem;
+}
+.league-pcount-btn {
+  min-block-size: 42px;
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  background: #1e293b;
+  color: #e2e8f0;
+  font-family: var(--font-comic);
+  font-size: 1.15rem;
+  letter-spacing: 0.06em;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+.league-pcount-btn[aria-pressed="true"] {
+  background: var(--yellow);
+  color: var(--ink);
+  transform: translate(-1px, -1px);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.league-cpu-toggle {
+  inline-size: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.36rem 0.62rem;
+  border: 2.5px solid var(--ink);
+  border-radius: 8px;
+  background: #1e293b;
+  color: #f8fafc;
+  font-family: var(--font-comic);
+  font-size: 0.88rem;
+  letter-spacing: 0.04em;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+.league-names-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.38rem;
+}
+.league-name-field {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  background: #090d16;
+  border: 2.5px solid var(--team-c, #64748b);
+  border-radius: 7px;
+  padding: 0.2rem 0.42rem;
+}
+.league-name-field input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  border: 0;
+  background: transparent;
+  color: #fff;
+  font-family: var(--font-comic);
+  font-size: 0.92rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  outline: none;
+}
+.league-go-btn { inline-size: 100%; }
+
+/* Phase 3: Dream League Draft */
+.league-draft-stage {
+  inline-size: 100%;
+  block-size: 100%;
+  max-inline-size: 980px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: clamp(0.35rem, 1dvh, 0.7rem);
+  min-block-size: 0;
+}
+.league-draft-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: clamp(0.6rem, 2cqi, 1.3rem);
+}
+.league-draft-hud {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.38rem;
+  min-inline-size: 0;
+  max-inline-size: 320px;
+}
+.league-turn-pill {
+  background: var(--team-c, var(--yellow));
+  color: var(--ink);
+  border: 3px solid var(--ink);
+  border-radius: 8px;
+  padding: 0.24rem 0.7rem;
+  font-family: var(--font-comic);
+  font-size: clamp(1rem, 2.2dvh, 1.32rem);
+  letter-spacing: 0.06em;
+  text-align: center;
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.league-draft-btns { display: flex; gap: 0.4rem; }
+.league-draft-btns .comic-cta { inline-size: 100%; }
+.league-roles-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 185px));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: clamp(0.32rem, 1dvh, 0.65rem) clamp(0.35rem, 1.2cqi, 0.8rem);
+  justify-content: center;
+  min-block-size: 0;
+  max-block-size: min(390px, 54dvh);
+  align-self: center;
+  inline-size: 100%;
+}
+
+/* Phase 4: Live Automated League Broadcast */
+.league-live-stage {
+  inline-size: 100%;
+  block-size: 100%;
+  max-inline-size: 1120px;
+  display: grid;
+  place-items: center;
+  min-block-size: 0;
+}
+.league-live-layout {
+  inline-size: 100%;
+  block-size: 100%;
+  display: grid;
+  grid-template-columns: minmax(270px, 0.82fr) minmax(0, 1.18fr);
+  gap: 0.75rem;
+  align-items: center;
+  min-block-size: 0;
+}
+.league-live-left {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  min-inline-size: 0;
+}
+.league-table-card {
+  inline-size: 100%;
+  background: rgba(15, 23, 42, 0.96);
+  border: 3.5px solid var(--yellow);
+  border-radius: 10px;
+  box-shadow: 5px 5px 0 var(--ink);
+  overflow: hidden;
+}
+.league-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.32rem 0.6rem;
+  background: #1e293b;
+  border-block-end: 2.5px solid var(--ink);
+  font-family: var(--font-comic);
+  font-size: 0.96rem;
+  letter-spacing: 0.06em;
+  color: var(--yellow);
+}
+.league-table-head small {
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  color: #cbd5e1;
+}
+.league-table {
+  inline-size: 100%;
+  border-collapse: collapse;
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+}
+.league-table th {
+  padding: 0.24rem 0.32rem;
+  background: #090d16;
+  color: #94a3b8;
+  font-size: 0.64rem;
+  text-align: center;
+  border-block-end: 1.5px solid #1e293b;
+}
+.league-table td {
+  padding: 0.32rem 0.32rem;
+  text-align: center;
+  border-block-end: 1px solid rgba(148, 163, 184, 0.14);
+  color: #e2e8f0;
+}
+.league-table .lt-team-col {
+  text-align: left;
+  font-family: var(--font-comic);
+  font-size: 0.88rem;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.league-table .lt-pos { font-family: var(--font-comic); font-size: 0.92rem; color: var(--yellow); }
+.league-table .lt-pts { font-family: var(--font-comic); font-size: 1rem; color: var(--yellow); }
+.league-table .lt-diff.pos { color: #4ade80; font-weight: 800; }
+.league-table .lt-diff.neg { color: #f87171; font-weight: 800; }
+.league-table tr.is-playing { background: rgba(56, 189, 248, 0.2); }
+.league-table tr.is-champ { background: rgba(250, 204, 21, 0.18); }
+
+.league-fixture-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+  justify-content: center;
+}
+.lf-chip {
+  padding: 0.16rem 0.42rem;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: rgba(15, 23, 42, 0.9);
+  color: #94a3b8;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.lf-chip.active {
+  background: var(--yellow);
+  color: var(--ink);
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.lf-chip.done {
+  background: #1e293b;
+  color: #e2e8f0;
+}
+
+.league-broadcast-panel {
+  inline-size: 100%;
+  background: rgba(15, 23, 42, 0.96);
+  border: 3.5px solid var(--yellow);
+  border-radius: 11px;
+  box-shadow: 6px 6px 0 var(--ink);
+  padding: 0.5rem 0.68rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.36rem;
+  min-inline-size: 0;
+}
+.league-bc-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+.league-live-pill {
+  padding: 0.14rem 0.52rem;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--red);
+  color: #fff;
+  font-family: var(--font-comic);
+  font-size: 0.86rem;
+  letter-spacing: 0.06em;
+  box-shadow: 2px 2px 0 var(--ink);
+}
+.league-bc-btns { display: flex; gap: 0.3rem; }
+.league-bc-btns .comic-btn-sm { min-block-size: 30px; font-size: 0.78rem; padding: 0.12rem 0.46rem; }
+
+.league-scoreboard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  background: #090d16;
+  border: 2.5px solid #334155;
+  border-radius: 9px;
+  padding: 0.34rem 0.6rem;
+}
+.lsb-team {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-inline-size: 0;
+  font-family: var(--font-comic);
+  font-size: clamp(0.95rem, 2.2dvh, 1.3rem);
+  letter-spacing: 0.05em;
+}
+.lsb-team strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lsb-team.right { justify-content: flex-end; text-align: right; }
+.lsb-score {
+  display: flex;
+  align-items: center;
+  gap: 0.32rem;
+  padding: 0.08rem 0.6rem;
+  background: var(--yellow);
+  color: var(--ink);
+  border: 2.5px solid var(--ink);
+  border-radius: 7px;
+  font-family: var(--font-comic);
+  font-size: clamp(1.25rem, 3dvh, 1.7rem);
+  line-height: 1;
+}
+.league-clash-rows { gap: 0.24rem; }
+.league-ft-banner {
+  padding: 0.28rem 0.6rem;
+  border-radius: 7px;
+  border: 2.5px solid var(--ink);
+  background: var(--green);
+  color: var(--ink);
+  font-family: var(--font-comic);
+  font-size: 0.98rem;
+  letter-spacing: 0.05em;
+  text-align: center;
+  box-shadow: 3px 3px 0 var(--ink);
+}
+
+/* Phase 5: Final Podium */
+.league-final-card {
+  inline-size: 100%;
+  max-inline-size: 620px;
+  background: rgba(15, 23, 42, 0.96);
+  border: 4px solid var(--yellow);
+  border-radius: 14px;
+  box-shadow: 7px 7px 0 var(--ink);
+  padding: 0.8rem 0.95rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+}
+.league-champ-banner { text-align: center; }
+.league-mvp-bar {
+  inline-size: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  background: #1e293b;
+  border: 2.5px solid var(--yellow);
+  border-radius: 9px;
+  padding: 0.34rem 0.58rem;
+}
+.league-mvp-info { display: flex; flex-direction: column; min-inline-size: 0; }
+.league-mvp-info small { font-family: var(--font-mono); font-size: 0.64rem; font-weight: 800; color: var(--yellow); }
+.league-mvp-info strong { font-family: var(--font-comic); font-size: 0.96rem; letter-spacing: 0.04em; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@container stage (inline-size < 720px) {
+  .league-draft-top { gap: 0.45rem; }
+  .league-draft-card-wrap .hcard-lg { inline-size: clamp(104px, 31cqi, 134px); }
+  .league-draft-hud .compact-ribbon { display: none; }
+  .league-roles-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    max-block-size: none;
+    align-self: stretch;
+  }
+  .league-live-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0.36rem;
+    align-items: stretch;
+  }
+  .league-fixture-strip:not(.final) { display: none; }
+  .league-table th, .league-table td { padding: 0.18rem 0.22rem; font-size: 0.68rem; }
+  .league-table .lt-team-col { font-size: 0.78rem; }
+  .league-broadcast-panel { padding: 0.38rem 0.44rem; gap: 0.26rem; }
+  .league-clash-rows .kp-pair-row { padding: 0.16rem 0.28rem; gap: 0.22rem; }
+  .league-clash-rows .kp-pair-img { inline-size: 22px; block-size: 22px; }
+  .league-clash-rows .kp-pair-name { font-size: 0.68rem; }
+  .league-clash-rows .kp-pair-badge { font-size: 0.64rem; padding: 0.06rem 0.24rem; }
+  .league-setup-card { padding: 0.75rem 0.8rem; gap: 0.48rem; }
+}
+
 /* Comprehensive reduced-motion mode: opacity-only transitions, zero spatial/decorative animation */
 @media (prefers-reduced-motion: reduce) {
+  .comic-sidebar-drawer,
+  .comic-sidebar-drawer[open],
+  .comic-sidebar-drawer[data-closing="true"],
   .hcard,
   .hcard-footer,
   .hcard.spinning,

@@ -84,7 +84,6 @@ export interface ModalCallbacks {
 export class ModalManager {
   private settingsDialog: HTMLDialogElement;
   private dexDialog: HTMLDialogElement;
-  private catDialog: HTMLDialogElement;
   private modesDialog: HTMLDialogElement;
   private cb: ModalCallbacks;
 
@@ -99,10 +98,9 @@ export class ModalManager {
     this.cb = cb;
     this.settingsDialog = document.getElementById("settings-dialog") as HTMLDialogElement;
     this.dexDialog = document.getElementById("dex-dialog") as HTMLDialogElement;
-    this.catDialog = document.getElementById("cat-dialog") as HTMLDialogElement;
     this.modesDialog = document.getElementById("modes-dialog") as HTMLDialogElement;
 
-    [this.settingsDialog, this.dexDialog, this.catDialog, this.modesDialog].forEach(attachDialogLightDismiss);
+    [this.settingsDialog, this.dexDialog, this.modesDialog].forEach(attachDialogLightDismiss);
   }
 
   openSettings(): void {
@@ -119,13 +117,8 @@ export class ModalManager {
     if (!this.dexDialog.open) this.dexDialog.showModal();
   }
 
-  openCategories(): void {
-    this.renderCategories();
-    this.catDialog.removeAttribute("data-closing");
-    if (!this.catDialog.open) this.catDialog.showModal();
-  }
-
   openModes(): void {
+    if (this.settingsDialog.open) this.settingsDialog.close();
     this.renderModes();
     this.modesDialog.removeAttribute("data-closing");
     if (!this.modesDialog.open) this.modesDialog.showModal();
@@ -135,53 +128,46 @@ export class ModalManager {
     const s = this.cb.getSettings();
     const rec = this.cb.getRecords();
     const issueNum = getDailyIssueNumber();
+    const sel = new Set<Universe>(s.selectedUniverses);
+    const totalSelected = [...sel].reduce((sum, u) => sum + UNIVERSE_COUNTS[u], 0);
+    const allOn = sel.size === ALL_UNIVERSES.length;
 
     this.settingsDialog.innerHTML = `
-      <div class="modal-head">
-        <h2>⚙️ HERO ROLL SETTINGS</h2>
-        <button type="button" class="modal-close-btn" id="closeSettingsBtn" aria-label="Close settings">✕</button>
+      <div class="modal-head sidebar-head">
+        <h2>☰ MENU &amp; SETTINGS</h2>
+        <button type="button" class="modal-close-btn" id="closeSettingsBtn" aria-label="Close sidebar">✕</button>
       </div>
-      <div class="modal-body settings-body">
+      <div class="modal-body settings-body sidebar-body">
+        <div class="settings-section">
+          <div class="sidebar-sec-row">
+            <div class="settings-label">🌐 CATEGORIES (${totalSelected.toLocaleString()} CARDS)</div>
+            <button type="button" id="catSelectAllBtn" class="sidebar-mini-link">${allOn ? "COMICS + ANIME" : "SELECT ALL"}</button>
+          </div>
+          <div class="cat-grid sidebar-cat-grid">
+            ${ALL_UNIVERSES.map((u) => {
+              const meta = UNIVERSE_META[u];
+              const active = sel.has(u);
+              return `
+                <button type="button" class="cat-tile sidebar-cat-tile uni-${u.toLowerCase()} ${active ? "active" : ""}" data-cat="${u}" aria-pressed="${active}">
+                  <span class="cat-check">${active ? "✓" : "+"}</span>
+                  <span class="cat-icon">${meta.icon}</span>
+                  <strong class="cat-name">${meta.label}</strong>
+                  <span class="cat-count">${UNIVERSE_COUNTS[u].toLocaleString()}</span>
+                </button>`;
+            }).join("")}
+          </div>
+        </div>
+
         <button type="button" id="openDexFromSettings" class="dex-launch-btn">
           <span class="dex-launch-left">
             <strong>📚 VIEW ALL CARDS &amp; STATS</strong>
-            <small>All ${ROSTER.length.toLocaleString()} characters unlocked · Search, filter &amp; inspect every stat</small>
+            <small>All ${ROSTER.length.toLocaleString()} characters unlocked · Search, filter &amp; inspect</small>
           </span>
           <span class="dex-launch-arrow">→</span>
         </button>
 
         <div class="settings-section">
-          <div class="settings-label">GAMEPLAY MODIFIERS</div>
-          <div class="settings-grid">
-            <button type="button" class="set-toggle" data-toggle="dailyMode" aria-pressed="${s.dailyMode}">
-              <span>🔥 DAILY CHALLENGE (#${issueNum})<small>Same seeded spins for everyone today</small></span>
-              <span class="set-pill">${s.dailyMode ? "ON" : "OFF"}</span>
-            </button>
-            <button type="button" class="set-toggle" data-toggle="twoPlayerMode" aria-pressed="${s.twoPlayerMode}">
-              <span>👥 2-PLAYER PASS &amp; PLAY<small>P1 vs P2 on same device &amp; same cards</small></span>
-              <span class="set-pill">${s.twoPlayerMode ? "ON" : "OFF"}</span>
-            </button>
-            <button type="button" class="set-toggle" data-toggle="balancedMix" aria-pressed="${s.balancedMix}">
-              <span>⚖️ BALANCED CATEGORY MIX<small>Equal odds per selected category (stops Pokémon crowding)</small></span>
-              <span class="set-pill">${s.balancedMix ? "ON" : "OFF"}</span>
-            </button>
-            <button type="button" class="set-toggle" data-toggle="holoEnabled" aria-pressed="${s.holoEnabled}">
-              <span>✨ HOLO &amp; RARITY FX<small>Hybrid Comic + Holo foil sweeps, 3D tilt, sparks &amp; auras</small></span>
-              <span class="set-pill">${s.holoEnabled ? "ON" : "OFF"}</span>
-            </button>
-            <button type="button" class="set-toggle" data-toggle="hideRarityInBlind" aria-pressed="${s.hideRarityInBlind}">
-              <span>🙈 HIDE RARITY IN BLIND MODES<small>No glow, foil, badges, or tilt hints while picking blindly</small></span>
-              <span class="set-pill">${s.hideRarityInBlind ? "ON" : "OFF"}</span>
-            </button>
-            <button type="button" class="set-toggle" data-toggle="sfxEnabled" aria-pressed="${s.sfxEnabled}">
-              <span>🔊 CARD FOLEY SOUND FX<small>Crisp tactile cardstock snaps &amp; table slaps</small></span>
-              <span class="set-pill">${s.sfxEnabled ? "ON" : "OFF"}</span>
-            </button>
-          </div>
-        </div>
-
-        <div class="settings-section">
-          <div class="settings-label">7-STAT ROLL DIFFICULTY</div>
+          <div class="settings-label">⚡ 7-STAT ROLL DIFFICULTY</div>
           <div class="diff-row">
             ${(["NORMAL", "HARD", "NIGHTMARE"] as Difficulty[])
               .map(
@@ -192,7 +178,7 @@ export class ModalManager {
         </div>
 
         <div class="settings-section">
-          <div class="settings-label">KILL / PROTECT VERDICT STYLE</div>
+          <div class="settings-label">🛡️ KILL / PROTECT VERDICT STYLE</div>
           <div class="diff-row diff-row--two">
             ${([
               ["knockout", "⚔️ 1v1 KNOCKOUT"],
@@ -206,26 +192,82 @@ export class ModalManager {
         </div>
 
         <div class="settings-section">
-          <div class="settings-label">YOUR RECORDS</div>
+          <div class="settings-label">⚙️ GAMEPLAY MODIFIERS</div>
+          <div class="settings-grid sidebar-toggle-grid">
+            <button type="button" class="set-toggle" data-toggle="dailyMode" aria-pressed="${s.dailyMode}">
+              <span>🔥 DAILY CHALLENGE (#${issueNum})<small>Same seeded spins for everyone today</small></span>
+              <span class="set-pill">${s.dailyMode ? "ON" : "OFF"}</span>
+            </button>
+            <button type="button" class="set-toggle" data-toggle="twoPlayerMode" aria-pressed="${s.twoPlayerMode}">
+              <span>👥 2-PLAYER PASS &amp; PLAY<small>P1 vs P2 on same device &amp; same cards</small></span>
+              <span class="set-pill">${s.twoPlayerMode ? "ON" : "OFF"}</span>
+            </button>
+            <button type="button" class="set-toggle" data-toggle="balancedMix" aria-pressed="${s.balancedMix}">
+              <span>⚖️ BALANCED CATEGORY MIX<small>Equal odds per selected category</small></span>
+              <span class="set-pill">${s.balancedMix ? "ON" : "OFF"}</span>
+            </button>
+            <button type="button" class="set-toggle" data-toggle="holoEnabled" aria-pressed="${s.holoEnabled}">
+              <span>✨ HOLO &amp; RARITY FX<small>Foil sweeps, 3D tilt, sparks &amp; auras</small></span>
+              <span class="set-pill">${s.holoEnabled ? "ON" : "OFF"}</span>
+            </button>
+            <button type="button" class="set-toggle" data-toggle="hideRarityInBlind" aria-pressed="${s.hideRarityInBlind}">
+              <span>🙈 HIDE RARITY IN BLIND MODES<small>No glow, foil, badges, or tilt hints</small></span>
+              <span class="set-pill">${s.hideRarityInBlind ? "ON" : "OFF"}</span>
+            </button>
+            <button type="button" class="set-toggle" data-toggle="sfxEnabled" aria-pressed="${s.sfxEnabled}">
+              <span>🔊 CARD FOLEY SOUND FX<small>Tactile cardstock snaps &amp; table slaps</small></span>
+              <span class="set-pill">${s.sfxEnabled ? "ON" : "OFF"}</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="settings-section">
+          <div class="settings-label">🏆 YOUR RECORDS</div>
           <div class="records-strip records-strip--two">
-            <div class="rec-box"><span>ALL CARDS</span><strong>${ROSTER.length.toLocaleString()} UNLOCKED</strong></div>
-            <div class="rec-box"><span>SPOT THE FRAUD BEST</span><strong>${rec.fraudBest}</strong></div>
+            <div class="rec-box"><span>ALL CARDS</span><strong>${ROSTER.length.toLocaleString()}</strong></div>
+            <div class="rec-box"><span>FRAUD BEST</span><strong>${rec.fraudBest}</strong></div>
           </div>
         </div>
 
         <div class="settings-footer-row">
-          <button type="button" id="openCatFromSettings" class="comic-btn-sm">🌐 EDIT CATEGORIES (${s.selectedUniverses.length}/6)</button>
           <button type="button" id="resetProgressBtn" class="comic-btn-sm danger">🗑️ RESET RECORDS</button>
+          <button type="button" id="sidebarDoneBtn" class="comic-btn-sm primary">✓ DONE</button>
         </div>
       </div>
     `;
 
     this.settingsDialog.querySelector("#closeSettingsBtn")?.addEventListener("click", () => void closeDialogAnimated(this.settingsDialog));
+    this.settingsDialog.querySelector("#sidebarDoneBtn")?.addEventListener("click", () => void closeDialogAnimated(this.settingsDialog));
     this.settingsDialog.querySelector("#openDexFromSettings")?.addEventListener("click", () => this.openDex());
-    this.settingsDialog.querySelector("#openCatFromSettings")?.addEventListener("click", () => {
-      this.settingsDialog.close();
-      this.openCategories();
+
+    this.settingsDialog.querySelector("#catSelectAllBtn")?.addEventListener("click", () => {
+      const next: Universe[] = allOn ? ["MARVEL", "DC", "ANIME"] : [...ALL_UNIVERSES];
+      this.cb.updateSettings({ selectedUniverses: next }, true);
+      this.renderSettings();
     });
+
+    this.settingsDialog.querySelectorAll<HTMLButtonElement>("[data-cat]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const u = btn.dataset.cat;
+        if (!isUniverse(u)) return;
+        const cur = new Set(this.cb.getSettings().selectedUniverses);
+        if (cur.size === ALL_UNIVERSES.length) {
+          this.cb.updateSettings({ selectedUniverses: [u] }, true);
+        } else if (cur.has(u)) {
+          if (cur.size === 1) {
+            this.cb.updateSettings({ selectedUniverses: [...ALL_UNIVERSES] }, true);
+          } else {
+            cur.delete(u);
+            this.cb.updateSettings({ selectedUniverses: ALL_UNIVERSES.filter((x) => cur.has(x)) }, true);
+          }
+        } else {
+          cur.add(u);
+          this.cb.updateSettings({ selectedUniverses: ALL_UNIVERSES.filter((x) => cur.has(x)) }, true);
+        }
+        this.renderSettings();
+      });
+    });
+
     this.settingsDialog.querySelectorAll<HTMLButtonElement>("[data-toggle]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const key = btn.dataset.toggle;
@@ -264,83 +306,29 @@ export class ModalManager {
     });
   }
 
-  private renderCategories(): void {
-    const s = this.cb.getSettings();
-    const sel = new Set<Universe>(s.selectedUniverses);
-    const totalSelected = [...sel].reduce((sum, u) => sum + UNIVERSE_COUNTS[u], 0);
-    const allOn = sel.size === ALL_UNIVERSES.length;
-
-    this.catDialog.innerHTML = `
-      <div class="modal-head">
-        <h2>🌐 PICK CATEGORIES (MULTI-SELECT)</h2>
-        <button type="button" class="modal-close-btn" id="closeCatBtn" aria-label="Close categories">✕</button>
-      </div>
-      <div class="modal-body cat-body">
-        <p class="cat-hint">Tap any combo of categories! Active pool: <strong>${totalSelected.toLocaleString()} characters</strong> across <strong>${sel.size}</strong> ${sel.size === 1 ? "category" : "categories"}.</p>
-        <div class="cat-grid">
-          ${ALL_UNIVERSES.map((u) => {
-            const meta = UNIVERSE_META[u];
-            const active = sel.has(u);
-            return `
-              <button type="button" class="cat-tile uni-${u.toLowerCase()} ${active ? "active" : ""}" data-cat="${u}" aria-pressed="${active}">
-                <span class="cat-check">${active ? "✓" : "+"}</span>
-                <span class="cat-icon">${meta.icon}</span>
-                <strong class="cat-name">${meta.label}</strong>
-                <span class="cat-count">${UNIVERSE_COUNTS[u].toLocaleString()} CARDS</span>
-              </button>`;
-          }).join("")}
-        </div>
-        <div class="cat-actions">
-          <button type="button" id="catSelectAllBtn" class="comic-btn-sm">${allOn ? "ONLY MARVEL + DC + ANIME" : `SELECT ALL (${ROSTER.length.toLocaleString()})`}</button>
-          <button type="button" id="catDoneBtn" class="comic-btn-sm primary">✓ PLAY WITH SELECTED</button>
-        </div>
-      </div>
-    `;
-
-    this.catDialog.querySelector("#closeCatBtn")?.addEventListener("click", () => void closeDialogAnimated(this.catDialog));
-    this.catDialog.querySelector("#catDoneBtn")?.addEventListener("click", () => void closeDialogAnimated(this.catDialog));
-    this.catDialog.querySelector("#catSelectAllBtn")?.addEventListener("click", () => {
-      const next: Universe[] = allOn ? ["MARVEL", "DC", "ANIME"] : [...ALL_UNIVERSES];
-      this.cb.updateSettings({ selectedUniverses: next }, true);
-      this.renderCategories();
-    });
-    this.catDialog.querySelectorAll<HTMLButtonElement>("[data-cat]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const u = btn.dataset.cat;
-        if (!isUniverse(u)) return;
-        const cur = new Set(this.cb.getSettings().selectedUniverses);
-        if (cur.has(u)) {
-          if (cur.size === 1) return;
-          cur.delete(u);
-        } else {
-          cur.add(u);
-        }
-        this.cb.updateSettings({ selectedUniverses: ALL_UNIVERSES.filter((x) => cur.has(x)) }, true);
-        this.renderCategories();
-      });
-    });
-  }
-
   private renderModes(): void {
     const active = this.cb.getActiveMode();
+    const s = this.cb.getSettings();
+    const pokeOnly = s.selectedUniverses.length === 1 && s.selectedUniverses[0] === "POKEMON";
     this.modesDialog.innerHTML = `
       <div class="modal-head">
-        <h2>🎮 ALL 7 GAME MODES</h2>
+        <h2>🎮 SELECT GAME MODE (${GAME_MODES.length})</h2>
         <button type="button" class="modal-close-btn" id="closeModesBtn" aria-label="Close modes">✕</button>
       </div>
       <div class="modal-body modes-sheet-body">
         <div class="modes-sheet-grid">
-          ${GAME_MODES.map(
-            (m) => `
+          ${GAME_MODES.map((m) => {
+            const lbl = pokeOnly && m.id === "stat" ? "6-STAT POKÉMON RAID" : m.label;
+            return `
             <button type="button" class="mode-sheet-card ${m.id === active ? "active" : ""}" data-pick-mode="${m.id}">
               <div class="mode-sheet-top">
                 <span class="mode-sheet-icon">${m.icon}</span>
-                <strong>${m.label}</strong>
+                <strong>${lbl}</strong>
                 ${m.badge ? `<span class="mode-new-tag">${m.badge}</span>` : ""}
               </div>
               <span class="mode-sheet-desc">${m.desc}</span>
-            </button>`
-          ).join("")}
+            </button>`;
+          }).join("")}
         </div>
       </div>
     `;

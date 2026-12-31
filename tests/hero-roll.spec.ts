@@ -93,6 +93,13 @@ async function assertNoViewportOverflow(page: Page): Promise<void> {
   expect(metrics.docScrollHeight).toBeLessThanOrEqual(metrics.docClientHeight + 1);
 }
 
+async function pickMode(page: Page, mode: string): Promise<void> {
+  await page.locator("#allModesBtn").click();
+  await expect(page.locator("#modes-dialog")).toBeVisible();
+  await page.locator(`[data-pick-mode="${mode}"]`).click();
+  await expect(page.locator("#modes-dialog")).toBeHidden();
+}
+
 test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
   test("7-Stat Roll full round: reroll, fill all 7 stat slots, tally outcome, play again", async ({
     page,
@@ -150,7 +157,7 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     const guards = await setupDeterministicHardenedPage(page);
     await page.goto("/");
 
-    await page.locator('[data-mode="kp"]').click();
+    await pickMode(page, "kp");
     await expect(page.locator(".kp-game")).toBeVisible();
     await assertNoViewportOverflow(page);
 
@@ -206,7 +213,7 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     const guards = await setupDeterministicHardenedPage(page);
     await page.goto("/");
 
-    await page.locator('[data-mode="kp"]').click();
+    await pickMode(page, "kp");
     await expect(page.locator(".kp-game")).toBeVisible();
 
     // Switch to Blind Pick + Total Score verdict
@@ -273,7 +280,7 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     await expect(page.locator('[data-stat-slot="SPEED"]')).toBeEnabled({ timeout: 5_000 });
 
     // Switch to Kill / Protect and verify target slot has no infinite pulse animation
-    await page.locator('[data-mode="kp"]').click();
+    await pickMode(page, "kp");
     await expect(page.locator(".kp-game")).toBeVisible();
 
     const kpMotion = await page.evaluate(() => {
@@ -319,7 +326,7 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     );
     expect(prototypePolluted).toBe(false);
 
-    // Open Settings modal and check sanitized Spot the Fraud record is 0 (not -999)
+    // Open Sidebar drawer and check sanitized Spot the Fraud record is 0 (not -999)
     await page.locator("#settingsBtn").click();
     const settingsDialog = page.locator("#settings-dialog");
     await expect(settingsDialog).toBeVisible();
@@ -344,7 +351,7 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     await expect(inspectDialog).toBeHidden();
 
     // Blind Rank: verify entrance & lock slot + no redundant Rank #1 label in Rank 10
-    await page.locator('[data-mode="rank"]').click();
+    await pickMode(page, "rank");
     await expect(page.locator(".rank-game")).toBeVisible();
     await assertNoViewportOverflow(page);
     const firstRankSlot = page.locator('[data-rank-slot="0"]');
@@ -356,7 +363,7 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     await expect(page.locator(".rank-ladder.ladder-10")).not.toContainText("RANK #1");
 
     // $15 Dream Team: verify pick animation class, canonical stat labels & zero overflow
-    await page.locator('[data-mode="budget"]').click();
+    await pickMode(page, "budget");
     await expect(page.locator(".budget-role-stage")).toBeVisible();
     await assertNoViewportOverflow(page);
     const budgetText = await page.locator(".budget-role-board").innerText();
@@ -366,7 +373,7 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     await expect(firstPick).toHaveClass(/picked/);
 
     // Survival Crew: lock first role, verify opaque filled card, canonical labels & tap-to-inspect
-    await page.locator('[data-mode="crew"]').click();
+    await pickMode(page, "crew");
     await expect(page.locator(".crew-stage")).toBeVisible();
     await assertNoViewportOverflow(page);
     const firstCrew = page.locator('[data-crew-slot="0"]');
@@ -382,7 +389,7 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     await expect(inspectDialog).toBeHidden();
 
     // Spot the Fraud: verify compositor-only transform: scaleX fuse bar (no inlineSize layout transition)
-    await page.locator('[data-mode="fraud"]').click();
+    await pickMode(page, "fraud");
     await expect(page.locator(".fraud-stage")).toBeVisible();
     await assertNoViewportOverflow(page);
     const fuseStyle = await page.evaluate(() => {
@@ -398,14 +405,82 @@ test.describe("Hero Roll — 7-Stat Roll & 1–10 Kill Me / Protect Me", () => {
     await assertNoGuardsTripped(page, guards);
   });
 
-  test("small phone (375x667): zero viewport overflow across all modes", async ({ page }) => {
+  test("Dream League: 2P Pass & Play draft with 5 rerolls, zero-peek handoff, automated live round-robin league & podium", async ({
+    page,
+  }) => {
+    const guards = await setupDeterministicHardenedPage(page);
+    await page.goto("/");
+
+    await pickMode(page, "league");
+    await expect(page.locator(".league-setup-stage")).toBeVisible();
+    await assertNoViewportOverflow(page);
+
+    // Select 2 players and start draft
+    await page.locator('[data-league-pcount="2"]').click();
+    await page.locator("#leagueStartDraftBtn").click();
+    await expect(page.locator(".league-draft-stage")).toBeVisible();
+    await assertNoViewportOverflow(page);
+
+    // Use 1 of 5 rerolls
+    const rerollBtn = page.locator("#leagueRerollBtn");
+    await expect(rerollBtn).toContainText("5 LEFT");
+    await rerollBtn.click();
+    await expect(rerollBtn).toContainText("4 LEFT");
+
+    // Draft all 6 roles for Player 1
+    for (let i = 0; i < 6; i++) {
+      const slot = page.locator(`[data-league-role="${i}"]`);
+      await expect(slot).toBeEnabled({ timeout: 5_000 });
+      await slot.click();
+    }
+
+    // Zero-peek Pass-the-Phone handoff to Player 2
+    await expect(page.locator("#leagueNextPlayerBtn")).toBeVisible();
+    await assertNoViewportOverflow(page);
+    await page.locator("#leagueNextPlayerBtn").click();
+    await expect(page.locator(".league-draft-stage")).toBeVisible();
+
+    // Draft all 6 roles for Player 2
+    for (let i = 0; i < 6; i++) {
+      const slot = page.locator(`[data-league-role="${i}"]`);
+      await expect(slot).toBeEnabled({ timeout: 5_000 });
+      await slot.click();
+    }
+
+    // Live automated round-robin broadcast starts
+    await expect(page.locator(".league-live-stage")).toBeVisible({ timeout: 10_000 });
+    await assertNoViewportOverflow(page);
+
+    // Toggle 2x speed and skip through all 6 league fixtures to reach the Champion Podium
+    await page.locator("#leagueSpeedBtn").click();
+    for (let m = 0; m < 14; m++) {
+      const podium = page.locator(".league-final-stage");
+      if (await podium.isVisible()) break;
+      const skipBtn = page.locator("#leagueSkipMatchBtn");
+      if (await skipBtn.isVisible()) {
+        await skipBtn.click();
+      }
+      await page.waitForTimeout(200);
+    }
+
+    await expect(page.locator(".league-final-stage")).toBeVisible({ timeout: 15_000 });
+    await assertNoViewportOverflow(page);
+
+    // Universal Restart button resets back to League setup cleanly
+    await page.locator("#globalRestartBtn").click();
+    await expect(page.locator(".league-setup-stage")).toBeVisible();
+
+    await assertNoGuardsTripped(page, guards);
+  });
+
+  test("small phone (375x667): zero viewport overflow across all 8 modes", async ({ page }) => {
     const guards = await setupDeterministicHardenedPage(page);
     await page.setViewportSize({ width: 375, height: 667 });
     await page.goto("/");
 
-    const modes = ["stat", "kp", "rank", "statrank", "budget", "crew", "fraud"] as const;
+    const modes = ["stat", "kp", "rank", "statrank", "budget", "crew", "fraud", "league"] as const;
     for (const mode of modes) {
-      await page.locator(`[data-mode="${mode}"]`).click();
+      await pickMode(page, mode);
       await page.waitForTimeout(120);
       await assertNoViewportOverflow(page);
     }

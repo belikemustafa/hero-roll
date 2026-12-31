@@ -1,13 +1,12 @@
 import "./styles.css";
 import { ComicFXEngine } from "./fx";
 import { ModalManager } from "./modals";
+import { DreamLeagueController } from "./modes/dreamLeague";
 import { ExtraModesController } from "./modes/extraModes";
 import {
-  ALL_UNIVERSES,
   ROSTER,
   ROSTER_BY_ID,
   STATS,
-  UNIVERSE_COUNTS,
   createRng,
   drawDeck,
   getPool,
@@ -65,25 +64,10 @@ const staleModes = new Set<GameMode>();
 
 type KPSubMode = "roulette" | "blind";
 
-const VALID_UNIVERSES = new Set<string>(ALL_UNIVERSES);
-const VALID_MODES = new Set<string>(GAME_MODES.map((m) => m.id));
-const VALID_DIFFICULTIES = new Set<string>(["NORMAL", "HARD", "NIGHTMARE"]);
 const VALID_STAT_KEYS = new Set<string>(STATS.map((s) => s.key));
 const VALID_POKE_STAT_KEYS = new Set<string>(POKE_STATS.map((s) => s.key));
 const VALID_KP_SUBMODES = new Set<string>(["roulette", "blind"]);
 const VALID_KP_VERDICTS = new Set<string>(["knockout", "total"]);
-
-function isUniverse(v: string | undefined): v is Universe {
-  return typeof v === "string" && VALID_UNIVERSES.has(v);
-}
-
-function isGameMode(v: string | undefined): v is GameMode {
-  return typeof v === "string" && VALID_MODES.has(v);
-}
-
-function isDifficulty(v: string | undefined): v is Difficulty {
-  return typeof v === "string" && VALID_DIFFICULTIES.has(v);
-}
 
 function isStatKey(v: string | undefined): v is StatKey {
   return typeof v === "string" && VALID_STAT_KEYS.has(v);
@@ -169,9 +153,7 @@ let twoP: TwoPlayerTracker | null = null;
 let sessionHoloIds = new Set<string>();
 
 const stageMount = document.getElementById("stage-mount")!;
-const universeBar = document.getElementById("universeBar")!;
-const modeSwitcher = document.getElementById("modeSwitcher")!;
-const catSummaryText = document.getElementById("catSummaryText")!;
+const activeModeBtnText = document.getElementById("activeModeBtnText")!;
 const liveModeBadge = document.getElementById("liveModeBadge")!;
 const flashBanner = document.getElementById("flash-banner")!;
 const toastEl = document.getElementById("toast")!;
@@ -248,6 +230,7 @@ function stopAllTimers(): void {
     kpClashTimer = null;
   }
   extraModes.stopTimers();
+  dreamLeague.stopTimers();
 }
 
 function flyCardTo(fromEl: HTMLElement | null, toEl: HTMLElement | null, char: Character): void {
@@ -410,16 +393,32 @@ const extraModes = new ExtraModesController({
   shareScore,
 });
 
+const dreamLeague = new DreamLeagueController({
+  stageMount,
+  getSettings: () => settings,
+  getRng: getRoundRng,
+  rollHolo,
+  sound,
+  fx,
+  showToast,
+  showFlashBanner,
+  shareScore,
+});
+
 // =========================================================================
-// MODALS MANAGER (SETTINGS, ALL CARDS & STATS, MULTI-SELECT CATEGORIES)
+// MODALS MANAGER (SIDEBAR DRAWER: CATEGORIES + SETTINGS + ALL CARDS)
 // =========================================================================
 const modals = new ModalManager({
   getSettings: () => settings,
   updateSettings: (patch, resetRound = false) => {
+    const prevPoke = isPokemonOnly(settings.selectedUniverses);
     settings = { ...settings, ...patch };
     sound.syncMute(settings.sfxEnabled);
     document.documentElement.dataset.holoFx = settings.holoEnabled ? "on" : "off";
     saveSettings(settings);
+    if (!prevPoke && isPokemonOnly(settings.selectedUniverses)) {
+      showToast("🔴 Pokémon Mode — Original Base Stats & 18×18 Type Matchups!");
+    }
     renderHeaderBars();
     if (resetRound) {
       initTwoPForCurrentMode();
@@ -456,19 +455,13 @@ function initTwoPForCurrentMode(): void {
 }
 
 // =========================================================================
-// HEADER & MODE BAR RENDERING (MULTI-SELECT CATEGORIES + 7 MODES)
+// SLIM HEADER BAR UPDATER (GAME SELECTOR BUTTON + LIVE MODE BADGE)
 // =========================================================================
 function renderHeaderBars(): void {
-  const sel = new Set(settings.selectedUniverses);
-  const totalCount = settings.selectedUniverses.reduce((s, u) => s + UNIVERSE_COUNTS[u], 0);
-  const allOn = sel.size === ALL_UNIVERSES.length;
   const pokeOnly = isPokemonOnly(settings.selectedUniverses);
-
-  catSummaryText.textContent = allOn
-    ? `ALL · ${ROSTER.length.toLocaleString()}`
-    : sel.size === 1
-    ? `${UNIVERSE_META[settings.selectedUniverses[0]].label} · ${totalCount.toLocaleString()}`
-    : `${sel.size} CATS · ${totalCount.toLocaleString()}`;
+  const modeMeta = GAME_MODES.find((m) => m.id === activeMode) ?? GAME_MODES[0];
+  const label = pokeOnly && modeMeta.id === "stat" ? "6-STAT RAID" : modeMeta.label;
+  activeModeBtnText.textContent = `${modeMeta.icon} ${label}`;
 
   if (settings.dailyMode) {
     liveModeBadge.textContent = `🔥 DAILY #${getDailyIssueNumber()}`;
@@ -479,90 +472,6 @@ function renderHeaderBars(): void {
   } else {
     liveModeBadge.className = "live-mode-badge is-hidden";
   }
-
-  universeBar.innerHTML = `
-    <button type="button" class="uni-pill ${allOn ? "active" : ""}" data-uni-all="1" aria-pressed="${allOn}">
-      ALL · ${ROSTER.length.toLocaleString()}
-    </button>
-    ${ALL_UNIVERSES.map((u) => {
-      const m = UNIVERSE_META[u];
-      const on = sel.has(u);
-      return `<button type="button" class="uni-pill uni-cat-pill uni-${u.toLowerCase()} ${on ? "active" : ""}" data-uni="${u}" aria-pressed="${on}">${m.label}</button>`;
-    }).join("")}
-  `;
-
-  universeBar.querySelector("[data-uni-all]")?.addEventListener("click", () => {
-    settings.selectedUniverses = [...ALL_UNIVERSES];
-    saveSettings(settings);
-    sound.reroll();
-    showToast(`All 6 categories active (${ROSTER.length.toLocaleString()} cards!)`);
-    renderHeaderBars();
-    initTwoPForCurrentMode();
-    restartActiveMode(true);
-  });
-
-  universeBar.querySelectorAll<HTMLButtonElement>("[data-uni]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      const u = btn.dataset.uni;
-      if (!isUniverse(u)) return;
-      const cur = new Set(settings.selectedUniverses);
-      if (cur.size === ALL_UNIVERSES.length) {
-        settings.selectedUniverses = [u];
-      } else if (cur.has(u)) {
-        if (cur.size === 1) {
-          settings.selectedUniverses = [...ALL_UNIVERSES];
-        } else {
-          cur.delete(u);
-          settings.selectedUniverses = ALL_UNIVERSES.filter((x) => cur.has(x));
-        }
-      } else {
-        cur.add(u);
-        settings.selectedUniverses = ALL_UNIVERSES.filter((x) => cur.has(x));
-      }
-      saveSettings(settings);
-      sound.reroll();
-      const cnt = settings.selectedUniverses.reduce((s, x) => s + UNIVERSE_COUNTS[x], 0);
-      if (isPokemonOnly(settings.selectedUniverses)) {
-        showToast(`🔴 Pokémon Mode — Original Base Stats & 18×18 Type Matchups active!`);
-      } else {
-        showToast(`Pool: ${settings.selectedUniverses.join(" + ")} (${cnt.toLocaleString()} cards)`);
-      }
-      renderHeaderBars();
-      initTwoPForCurrentMode();
-      restartActiveMode(true);
-    });
-  });
-
-  modeSwitcher.innerHTML = GAME_MODES.map((m) => {
-    const label = pokeOnly && m.id === "stat" ? "6-STAT RAID" : m.label;
-    return `
-      <button type="button" role="tab" class="mode-tab" aria-selected="${m.id === activeMode}" data-mode="${m.id}">
-        <span class="tab-ico" aria-hidden="true">${m.icon}</span>
-        <span class="tab-lbl">${label}</span>
-        ${m.badge ? `<span class="tab-new-dot">${m.badge}</span>` : ""}
-      </button>`;
-  }).join("");
-
-  modeSwitcher.querySelectorAll<HTMLButtonElement>("[data-mode]").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      const mode = tab.dataset.mode;
-      if (isGameMode(mode)) switchMode(mode);
-    });
-  });
-
-  const activeTab = modeSwitcher.querySelector<HTMLElement>('[aria-selected="true"]');
-  activeTab?.scrollIntoView({
-    block: "nearest",
-    inline: "center",
-    behavior: rawFx.isReducedMotion() ? "auto" : "smooth",
-  });
-  syncModeSwitcherFades();
-}
-
-function syncModeSwitcherFades(): void {
-  const maxScroll = modeSwitcher.scrollWidth - modeSwitcher.clientWidth;
-  modeSwitcher.classList.toggle("fade-left", modeSwitcher.scrollLeft > 4);
-  modeSwitcher.classList.toggle("fade-right", maxScroll > 4 && modeSwitcher.scrollLeft < maxScroll - 4);
 }
 
 // =========================================================================
@@ -965,7 +874,7 @@ function renderStatMode(): void {
             : "";
           return `
             <div class="stat-col stat-c-${s.key.toLowerCase()}">
-              <div class="stat-col-label stat-c-${s.key.toLowerCase()}">${s.short}</div>
+              <div class="stat-col-label stat-c-${s.key.toLowerCase()}">${s.label}</div>
               <button
                 type="button"
                 class="stat-slot ${c ? `filled ${tierCls}` : "open"} ${slam} ${lit}"
@@ -1007,7 +916,7 @@ function renderStatMode(): void {
           : "";
         return `
           <div class="stat-col stat-c-${s.key.toLowerCase()}">
-            <div class="stat-col-label stat-c-${s.key.toLowerCase()}">${s.short}</div>
+            <div class="stat-col-label stat-c-${s.key.toLowerCase()}">${s.label}</div>
             <button
               type="button"
               class="stat-slot ${c ? `filled ${tierCls}` : "open"} ${slam} ${lit}"
@@ -1031,7 +940,7 @@ function renderStatMode(): void {
       .join("");
   };
 
-  let ribbonHTML = `<div class="action-ribbon compact-ribbon">TAP A STAT SLOT BELOW!</div>`;
+  let ribbonHTML = "";
   const curMatchup = pokeMode ? getPokemonMatchup(statState.current, statState.target) : null;
   if (pokeMode && !statState.complete && curMatchup) {
     if (statState.spinning) {
@@ -1043,7 +952,7 @@ function renderStatMode(): void {
     }
   }
 
-  let bossSubline = `BOSS · ${settings.difficulty}`;
+  let bossSubline = `BOSS · TARGET ${statState.targetThreat}`;
   if (pokeMode && statState.target.pokemonTypes?.length) {
     const def = getDefenseProfile(statState.target.pokemonTypes);
     const weaks = [...def.weak4x, ...def.weak2x].slice(0, 4);
@@ -1075,13 +984,6 @@ function renderStatMode(): void {
           topRightPill: pokeMode && !statState.spinning && curMatchup ? (curMatchup.short || "1×") : undefined,
         })}
         <div class="draw-dock-controls">
-          <div class="diff-mini-bar" role="group" aria-label="Difficulty">
-            ${(["NORMAL", "HARD", "NIGHTMARE"] as Difficulty[])
-              .map(
-                (d) => `<button type="button" class="diff-mini-btn diff-${d.toLowerCase()}" data-stat-diff="${d}" aria-pressed="${settings.difficulty === d}">${d === "NIGHTMARE" ? "🔥 NIGHTMARE" : d}</button>`
-              )
-              .join("")}
-          </div>
           ${ribbonHTML}
           <div class="dock-btn-pair">
             <button type="button" id="statRerollBtn" class="comic-btn-sm primary" ${statState.rerollsLeft <= 0 || statState.spinning || statState.tallying ? "disabled" : ""}>
@@ -1099,7 +1001,8 @@ function renderStatMode(): void {
       <div class="stat-top-bar">
         <div class="boss-compact">
           ${heroCardHTML(statState.target, {
-            size: "md",
+            size: "lg",
+            extraClass: "boss-hero-card",
             topRightPill: `⚡ ${statState.targetThreat}`,
             subline: bossSubline,
           })}
@@ -1135,17 +1038,6 @@ function renderStatMode(): void {
     btn.addEventListener("click", () => {
       const pk = btn.dataset.pokeSlot;
       if (isPokeStatKey(pk)) lockPokeStatSlot(pk);
-    })
-  );
-  stageMount.querySelectorAll<HTMLButtonElement>("[data-stat-diff]").forEach((btn) =>
-    btn.addEventListener("click", () => {
-      const d = btn.dataset.statDiff;
-      if (!isDifficulty(d) || d === settings.difficulty) return;
-      settings.difficulty = d;
-      saveSettings(settings);
-      sound.click();
-      showToast(`Difficulty: ${d}`);
-      startNewStatGame(true);
     })
   );
   document.getElementById("statRerollBtn")?.addEventListener("click", rerollStatCard);
@@ -2050,7 +1942,7 @@ function renderRankMode(): void {
   } else {
     rightHTML = `
       ${heroCardHTML(rankState.current, {
-        size: isTen ? "md" : "lg",
+        size: isTen ? "lg" : "xl",
         isHolo: isHoloCard(rankState.current.id),
         neutral: settings.hideRarityInBlind || rankState.spinning,
         spinning: rankState.spinning,
@@ -2196,6 +2088,7 @@ function render(): void {
   else if (activeMode === "kp") renderKPMode();
   else if (activeMode === "rank" || activeMode === "statrank") renderRankMode();
   else if (activeMode === "budget") extraModes.startBudget(false);
+  else if (activeMode === "league") dreamLeague.start(false);
   else if (activeMode === "crew") extraModes.startCrew(false);
   else if (activeMode === "fraud") extraModes.startFraud(false);
 }
@@ -2204,6 +2097,7 @@ function restartActiveMode(forceNew: boolean): void {
   stopAllTimers();
   if (forceNew) {
     extraModes.resetAll();
+    dreamLeague.reset();
     (["stat", "kp", "rank", "statrank"] as GameMode[]).forEach((m) => staleModes.add(m));
   }
   staleModes.delete(activeMode);
@@ -2212,6 +2106,7 @@ function restartActiveMode(forceNew: boolean): void {
   else if (activeMode === "rank") startNewRankGame(false, false);
   else if (activeMode === "statrank") startNewRankGame(true, false);
   else if (activeMode === "budget") extraModes.startBudget(forceNew);
+  else if (activeMode === "league") dreamLeague.start(forceNew);
   else if (activeMode === "crew") extraModes.startCrew(forceNew);
   else if (activeMode === "fraud") extraModes.startFraud(forceNew);
 }
@@ -2246,17 +2141,15 @@ document.getElementById("settingsBtn")?.addEventListener("click", () => {
   sound.click();
   modals.openSettings();
 });
-document.getElementById("dexQuickBtn")?.addEventListener("click", () => {
-  sound.click();
-  modals.openDex();
-});
-document.getElementById("catPickerBtn")?.addEventListener("click", () => {
-  sound.click();
-  modals.openCategories();
-});
 document.getElementById("allModesBtn")?.addEventListener("click", () => {
   sound.click();
   modals.openModes();
+});
+document.getElementById("globalRestartBtn")?.addEventListener("click", () => {
+  sound.reroll();
+  initTwoPForCurrentMode();
+  restartActiveMode(true);
+  showToast("↻ Game restarted!");
 });
 
 window.addEventListener("keydown", (e) => {
@@ -2268,11 +2161,6 @@ window.addEventListener("keydown", (e) => {
     showToast(settings.sfxEnabled ? "🔊 Sound FX ON" : "🔇 Sound FX MUTED");
   }
 });
-
-modeSwitcher.addEventListener("scroll", syncModeSwitcherFades, { passive: true });
-if (typeof ResizeObserver !== "undefined") {
-  new ResizeObserver(syncModeSwitcherFades).observe(modeSwitcher);
-}
 
 initCardInspector((id) => ROSTER_BY_ID.get(id), () => sound.click());
 initTwoPForCurrentMode();

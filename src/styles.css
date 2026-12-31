@@ -3649,7 +3649,7 @@ html[data-holo-fx="off"] .tier-foil-glint {
   from { transform: translateX(0); opacity: 1; }
   to { transform: translateX(-100%); opacity: 0; }
 }
-.comic-sidebar-drawer {
+dialog.comic-dialog.comic-sidebar-drawer {
   margin: 0;
   padding: 0;
   inset-inline-start: 0;
@@ -3666,16 +3666,23 @@ html[data-holo-fx="off"] .tier-foil-glint {
   color: #f8fafc;
   box-shadow: 10px 0 36px rgba(0, 0, 0, 0.72);
   overflow: hidden;
+  opacity: 1;
+  filter: none;
+  transform: none;
+  transition: none;
 }
-.comic-sidebar-drawer[open] {
+dialog.comic-dialog.comic-sidebar-drawer[open] {
   display: flex;
   flex-direction: column;
+  opacity: 1;
+  filter: none;
+  transform: translateX(0);
   animation: sidebarSlideIn 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
-.comic-sidebar-drawer[data-closing="true"] {
+dialog.comic-dialog.comic-sidebar-drawer[data-closing="true"] {
   animation: sidebarSlideOut 0.16s ease-in forwards;
 }
-.comic-sidebar-drawer::backdrop {
+dialog.comic-dialog.comic-sidebar-drawer::backdrop {
   background: rgba(2, 6, 23, 0.72);
   backdrop-filter: blur(4px);
 }
@@ -3683,6 +3690,10 @@ html[data-holo-fx="off"] .tier-foil-glint {
   flex: none;
   background: #1e293b;
   border-block-end: 3px solid var(--ink);
+}
+.sidebar-head h2 {
+  color: var(--yellow);
+  text-shadow: 2px 2px 0 var(--ink);
 }
 .sidebar-body {
   flex: 1 1 0;
@@ -3734,6 +3745,7 @@ html[data-holo-fx="off"] .tier-foil-glint {
   inline-size: clamp(154px, 27dvh, 224px);
 }
 .stat-board-v4 {
+  block-size: 100%;
   max-block-size: min(350px, 49dvh);
   align-self: center;
   inline-size: 100%;
@@ -3785,6 +3797,7 @@ html[data-holo-fx="off"] .tier-foil-glint {
     inline-size: clamp(98px, 29cqi, 124px);
   }
   .stat-board-v4 {
+    block-size: 100%;
     max-block-size: min(100%, 355px);
     align-self: center;
   }
@@ -4006,6 +4019,7 @@ html[data-holo-fx="off"] .tier-foil-glint {
   gap: clamp(0.32rem, 1dvh, 0.65rem) clamp(0.35rem, 1.2cqi, 0.8rem);
   justify-content: center;
   min-block-size: 0;
+  block-size: 100%;
   max-block-size: min(390px, 54dvh);
   align-self: center;
   inline-size: 100%;

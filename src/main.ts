@@ -213,6 +213,11 @@ async function shareScore(text: string): Promise<void> {
 
 function stopAllTimers(): void {
   roundEpoch++;
+  if (flashTimer !== null) {
+    window.clearTimeout(flashTimer);
+    flashTimer = null;
+  }
+  flashBanner.classList.remove("show");
   if (activeSpinTimer !== null) {
     window.clearTimeout(activeSpinTimer);
     activeSpinTimer = null;
